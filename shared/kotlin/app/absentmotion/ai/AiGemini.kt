@@ -235,8 +235,9 @@ object AiGemini {
             val roundSkipped = ArrayList<Pair<String, String>>()
             val created = ArrayList<Long>()
             if (edits.isNotEmpty()) {
-                onProgress("Menjalankan ${edits.size} aksi...")
-                runEdits(editor, edits, created, roundApplied, roundSkipped)
+                val ready = AiArtist.prepare(edits, roundSkipped, onProgress) { text -> ask(apiKey, model, thinking, text) }
+                onProgress("Menjalankan ${ready.size} aksi...")
+                runEdits(editor, ready, created, roundApplied, roundSkipped)
                 applied += roundApplied
                 skipped += roundSkipped
             }
@@ -511,6 +512,12 @@ object AiGemini {
     }
 
     // ---------------------------------------------------------------- jaringan
+
+    /** Satu panggilan model tanpa riwayat percakapan (dipakai ilustrator). */
+    private suspend fun ask(apiKey: String, model: String, thinking: String, userText: String): String {
+        val contents = JSONArray().put(userContent(userText))
+        return withContext(Dispatchers.IO) { callModel(model, apiKey, contents, thinking).text }
+    }
 
     suspend fun test(apiKey: String, model: String): String {
         val contents = JSONArray().put(userContent("Tes koneksi. Balas dengan pesan singkat dan aksi kosong."))
