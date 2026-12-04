@@ -37,22 +37,28 @@ object NativeLoad {
 
 object DesktopNative {
     init {
-        val library = File(DesktopPlatform.nativeLibrary())
-        if (DesktopPlatform.windows) listOf("avutil-", "swresample-", "swscale-", "avcodec-", "avformat-").forEach { prefix ->
-            library.parentFile?.listFiles { f -> f.name.startsWith(prefix) && f.name.endsWith(".dll") }?.firstOrNull()?.let(NativeLoad::load)
-        }
-        NativeLoad.load(library)
+        NativeLoad.load(File(DesktopPlatform.nativeLibrary()))
     }
 
     external fun detectFaces(pixels: IntArray, width: Int, height: Int): FloatArray?
+    external fun subjectLabels(pixels: IntArray, width: Int, height: Int): ByteArray?
+    external fun warpPointer(x: Int, y: Int): Boolean
     external fun create(): Long
     external fun gpuState(): Int
+    external fun useSoftware(on: Boolean)
+    external fun gpuLost(handle: Long): Boolean
+    external fun trim(handle: Long)
+    external fun exportPriority(low: Boolean)
+    external fun lowerThread()
+    external fun gpuBytes(handle: Long): Long
+    external fun gpuName(): String
     external fun destroy(handle: Long)
     external fun loadEffect(handle: Long, xml: String): String
     external fun setScene(handle: Long, xml: String, keepHeld: Boolean = false): String?
     external fun setPicture(handle: Long, uri: String, path: String, raw: Boolean): Boolean
     external fun setFrame(handle: Long, uri: String, width: Int, height: Int, rgba: ByteArray): Boolean
     external fun clearLayerFrames(handle: Long)
+    external fun hasLayerFrame(handle: Long, uri: String, layer: Long): Boolean
     external fun forgetHeld(handle: Long)
     external fun dropVideo(handle: Long, uri: String)
     external fun setLayerFrame(handle: Long, uri: String, layerId: Long, width: Int, height: Int, rgba: ByteArray): Boolean
@@ -72,6 +78,7 @@ object DesktopNative {
     external fun stillInto(handle: Long, timeMs: Double, width: Int, height: Int, out: ByteArray): Boolean
     external fun exportFrame(handle: Long, timeMs: Double, width: Int, height: Int, out: ByteArray): Int
     external fun exportFlush(handle: Long, out: ByteArray?): Int
+    external fun worked(): Long
     external fun setPixels(handle: Long, uri: String, width: Int, height: Int, argb: IntArray): Boolean
     external fun setModel(uri: String, positions: FloatArray?, normals: FloatArray?, uvs: FloatArray?, colors: IntArray?, triangles: IntArray?, slots: IntArray?, twoSided: Boolean,
                           parts: IntArray?, skinInts: IntArray?, skinFloats: FloatArray?): Boolean
@@ -85,19 +92,18 @@ object DesktopNative {
     external fun layerOutline(handle: Long, id: Long, timeMs: Double): String?
     external fun shapeIcon(handle: Long, xml: String, size: Int, color: Int): ByteArray?
     external fun ease(easing: String, u: Float): Float
+    external fun fontOpens(data: ByteArray, faces: Int): Boolean
     external fun shapeOutline(scene: String, t: Float, rounded: Boolean): String?
     external fun encodeWebp(rgba: ByteArray, width: Int, height: Int, quality: Int, lossless: Boolean): ByteArray?
-    external fun videoOpen(path: String): Long
-    external fun videoInfo(video: Long): DoubleArray
-    external fun videoFrame(handle: Long, video: Long, uri: String, timeUs: Long, exact: Boolean): Int
-    external fun videoFrameLayer(handle: Long, video: Long, uri: String, layer: Long, timeUs: Long, waitMs: Int): Int
-    external fun videoClose(video: Long)
     external fun ffampVideoOpen(path: String): Long
     external fun ffampVideoInfo(video: Long): DoubleArray
     external fun ffampVideoFrame(handle: Long, video: Long, uri: String, timeUs: Long, exact: Boolean): Int
     external fun ffampVideoFrameLayer(handle: Long, video: Long, uri: String, layer: Long, timeUs: Long, waitMs: Int): Int
     external fun ffampVideoClose(video: Long)
+    external fun ffampVideoRest(video: Long): Int
+    external fun ffampFewerFrames(on: Boolean)
     external fun blipTimes(text: String, speed: Float, pause: Float, every: Int): FloatArray
     external fun pickFiles(owner: Long, mode: Int, multiple: Boolean, title: String, name: String, filters: Array<String>): Array<String>?
+    external fun exportFolder(root: String): String?
     external fun systemMenu(window: Long): Boolean
 }

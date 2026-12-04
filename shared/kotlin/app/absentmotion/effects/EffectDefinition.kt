@@ -32,7 +32,7 @@ data class EffectParam(
     val slider: Pair<Float, Float>? = null,
     val drag: Float = 0f,
 ) {
-    val type: String get() = when (kind) { "point" -> "vec2"; "color" -> "color"; "switch" -> "bool"; "text" -> "string"; else -> "float" }
+    val type: String get() = when (kind) { "point" -> "vec2"; "wheel" -> "vec3"; "color" -> "color"; "switch" -> "bool"; "text" -> "string"; else -> "float" }
     val missingDefault: String get() = legacyDefault ?: default
     val rulerStep: Float get() = when {
         drag > 0f -> drag
@@ -43,10 +43,11 @@ data class EffectParam(
     fun format(value: Any?): String = format(id, kind, value)
 
     companion object {
-        val Kinds = setOf("float", "angle", "point", "color", "switch", "choice", "text")
+        val Kinds = setOf("float", "angle", "point", "wheel", "color", "switch", "choice", "text")
 
         fun format(id: String, kind: String, d: Any?): String = when (kind) {
             "point" -> (d as JSONArray).let { formatFloats(floatArrayOf(it.getDouble(0).toFloat(), it.getDouble(1).toFloat())) }
+            "wheel" -> (d as JSONArray).let { a -> formatFloats(floatArrayOf(a.getDouble(0).toFloat().mod(360f), a.getDouble(1).toFloat().coerceIn(0f, 1f), a.getDouble(2).toFloat().coerceIn(-1f, 1f))) }
             "color" -> (d as String).lowercase(Locale.US).let { if (it.length == 7) "#ff" + it.drop(1) else it }
                 .also { require(Regex("#[0-9a-f]{8}").matches(it)) { "$id: colour $d" } }
             "switch" -> (d == true || (d as? Number)?.toInt() == 1).toString()
@@ -87,6 +88,8 @@ data class EffectParam(
     }
 }
 
+data class EffectPass(val target: String, val sksl: String?, val blur: String?, val downsample: Int, val condition: Pair<String, Float>?)
+
 data class EffectShortcut(val key: String, val name: String, val description: String, val since: String? = null, val also: List<String> = emptyList())
 
 data class EffectPreset(
@@ -110,20 +113,27 @@ data class EffectDefinition(
     val shortcuts: List<EffectShortcut> = emptyList(),
     val shortcut: String? = null,
     val alsoIn: List<String> = emptyList(),
+    val aliases: List<String> = emptyList(),
     val addedPicture: String? = null,
+    val addedHero: String? = null,
     internal val addedAuthor: String = "",
     internal val addedCreator: String = "",
     internal val addedVersion: Long = 1L,
     internal val addedPack: String? = null,
     internal val addedModified: Long = 0L,
+    internal val addedMoves: Boolean = false,
+    val passes: List<EffectPass> = emptyList(),
+    val images: Map<String, String> = emptyMap(),
+    val repeat: String? = null,
+    val condition: Pair<String, Float>? = null,
 ) {
     val available: Boolean get() = status == "ok"
     val isAdded: Boolean get() = id.startsWith(AddedEffectPrefix)
     val thumbnail: String get() = if (isAdded) addedPicture ?: "added/$key.webp" else "thumb/${shortcut ?: key}.webp"
-    val hero: String get() = if (isAdded) thumbnail else "thumb/${shortcut ?: key}.hero.avif"
+    val hero: String get() = if (isAdded) addedHero ?: thumbnail else "thumb/${shortcut ?: key}.hero.avif"
 
     fun shortcutTiles(): List<EffectDefinition> = shortcuts.map { s ->
-        copy(name = s.name, description = s.description, since = s.since ?: since, shortcut = s.key, shortcuts = emptyList(), alsoIn = s.also)
+        copy(name = s.name, description = s.description, since = s.since ?: since, shortcut = s.key, shortcuts = emptyList(), alsoIn = s.also, aliases = emptyList())
     }
 
     fun thumbnail(preset: EffectPreset): String = "thumb/$key.${preset.slug}.webp"
@@ -175,8 +185,14 @@ data class EffectDefinition(
         return number?.let { kotlin.math.round(it).toInt() } in values
     }
 
-    fun runtimeXml(): String = XmlNode("effect", listOfNotNull("id" to id, sksl?.let { "sksl" to it }).toMap(),
-        params.map { XmlNode("param", mapOf("name" to it.id, "value" to it.missingDefault)) }).toXml()
+    fun runtimeXml(): String = XmlNode("effect", listOfNotNull("id" to id, sksl?.let { "sksl" to it }, repeat?.let { "repeat" to it },
+        condition?.let { "when" to it.first }, condition?.let { "above" to it.second.toString() }).toMap(),
+        params.map { XmlNode("param", mapOf("name" to it.id, "value" to it.missingDefault)) } +
+            passes.map { p ->
+                XmlNode("pass", listOfNotNull("target" to p.target, p.sksl?.let { "sksl" to it }, p.blur?.let { "blur" to it }, "downsample" to "${p.downsample}",
+                    p.condition?.let { "when" to it.first }, p.condition?.let { "above" to it.second.toString() }).toMap())
+            } +
+            images.map { (name, png) -> XmlNode("image", mapOf("name" to name, "png" to png)) }).toXml()
 
     companion object {
         fun parse(json: JSONObject): EffectDefinition {
@@ -193,12 +209,17 @@ data class EffectDefinition(
             require(native || sksl != null) { "$key: no shader" }
             val parsed = List(params.length()) { EffectParam.parse(params.getJSONObject(it)) }
             parsed.forEachIndexed { i, p -> require(p.after == null || parsed.take(i).any { it.id == p.after }) { "$key.${p.id}: after ${p.after} is not an earlier parameter" } }
+            val stages = stages(key, json, parsed)
             val presets = json.optJSONArray("presets") ?: JSONArray()
             val shortcuts = json.optJSONArray("shortcuts") ?: JSONArray()
+            val aliases = json.optJSONArray("aliases") ?: JSONArray()
             return EffectDefinition("absent.$key", key, json.optString("name", key), category, json.optString("description"),
                 parsed, if (native) null else sksl, native, since = json.optString("since").takeIf { it.isNotBlank() },
                 presets = List(presets.length()) { preset(key, parsed, presets.getJSONObject(it)) },
                 page = json.optString("name", key).lowercase(Locale.US).replace(Regex("[^a-z0-9]"), ""),
+                aliases = List(aliases.length()) { aliases.optString(it) }.filter { it.isNotBlank() },
+                passes = stages.passes, images = stages.images, repeat = stages.repeat, condition = stages.condition,
+                alsoIn = (json.optJSONArray("also") ?: JSONArray()).let { a -> List(a.length()) { a.getString(it) } }.onEach { require(it in EffectCatalog.Categories && it != category) { "$key: unknown also category $it" } },
                 shortcuts = List(shortcuts.length()) { i ->
                     shortcuts.getJSONObject(i).let { s ->
                         val also = s.optJSONArray("also") ?: JSONArray()
@@ -206,6 +227,35 @@ data class EffectDefinition(
                             List(also.length()) { also.getString(it) }.onEach { require(it in EffectCatalog.Categories) { "$key shortcut: unknown category $it" } })
                     }
                 })
+        }
+
+        private class Stages(val passes: List<EffectPass>, val images: Map<String, String>, val repeat: String?, val condition: Pair<String, Float>?)
+
+        private fun stages(key: String, json: JSONObject, params: List<EffectParam>): Stages {
+            val name = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
+            val numbers = params.filter { it.kind == "float" || it.kind == "angle" || it.kind == "choice" || it.kind == "switch" }.map { it.id }.toSet()
+            fun number(id: String) = id.also { require(it in numbers) { "$key: $it is not a number setting" } }
+            fun condition(o: JSONObject?) = o?.let { number(it.getString("param")) to it.getDouble("above").toFloat() }
+            val taken = mutableSetOf("image", "backdrop")
+            val pictures = json.optJSONObject("images")?.let { o ->
+                o.keys().asSequence().toList().associateWith { n ->
+                    require(name.matches(n) && taken.add(n)) { "$key: image name $n" }
+                    o.getString(n).also { require(java.util.Base64.getDecoder().decode(it).isNotEmpty()) }
+                }
+            }.orEmpty()
+            require(pictures.size <= 8) { "$key: too many images" }
+            val list = json.optJSONArray("passes") ?: JSONArray()
+            require(list.length() <= 8) { "$key: too many passes" }
+            val passes = List(list.length()) { i ->
+                val p = list.getJSONObject(i)
+                val target = p.getString("target").also { require(name.matches(it) && taken.add(it)) { "$key: pass target $it" } }
+                val sksl = p.optString("sksl").takeIf { it.isNotBlank() }
+                val raw = p.opt("blur")
+                val blur = if (raw is Number) raw.toDouble().also { require(it.isFinite()) { "$key: pass $target blur" } }.toString() else (raw as? String)?.let(::number)
+                require((sksl == null) != (blur == null) && (sksl?.toByteArray()?.size ?: 0) <= 64 * 1024) { "$key: pass $target needs one shader or blur" }
+                EffectPass(target, sksl, blur, p.optInt("downsample", 1).coerceIn(1, 8), condition(p.optJSONObject("when")))
+            }
+            return Stages(passes, pictures, json.optString("repeat").takeIf { it.isNotBlank() }?.let(::number), condition(json.optJSONObject("when")))
         }
 
         private fun preset(key: String, params: List<EffectParam>, json: JSONObject): EffectPreset {

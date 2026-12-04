@@ -3,10 +3,10 @@ package app.absentmotion.engine
 import android.graphics.Bitmap
 import app.absentmotion.pc.engine.DesktopNative
 
-class NativeEngine(backend: Backend = Backend.GANESH) : AutoCloseable {
+class NativeEngine(backend: Backend = Backend.GANESH, processor: Boolean = false) : AutoCloseable {
     enum class Backend { GRAPHITE, GANESH, GL }
 
-    private var handle = DesktopNative.create()
+    private var handle = GpuGuard.create(processor).also { app.absentmotion.library.CrashLogs.gpu = runCatching { if (DesktopNative.gpuState() == 1) DesktopNative.gpuName() else "none, drawing on the CPU" }.getOrDefault("") }
     val failed: Boolean get() = false
     val info: String get() = "{\"backend\":\"desktop\"}"
     val displayTiming: Boolean get() = false
@@ -34,6 +34,7 @@ class NativeEngine(backend: Backend = Backend.GANESH) : AutoCloseable {
     fun setFrame(uri: String, width: Int, height: Int, rgba: ByteArray): Boolean = DesktopNative.setFrame(handle, uri, width, height, rgba)
 
     fun clearLayerFrames() = DesktopNative.clearLayerFrames(handle)
+    fun hasLayerFrame(uri: String, layer: Long) = DesktopNative.hasLayerFrame(handle, uri, layer)
     fun forgetHeld() = DesktopNative.forgetHeld(handle)
     fun dropVideo(uri: String) = DesktopNative.dropVideo(handle, uri)
     fun setLayerFrame(uri: String, layer: Long, width: Int, height: Int, rgba: ByteArray) = DesktopNative.setLayerFrame(handle, uri, layer, width, height, rgba)
@@ -53,8 +54,9 @@ class NativeEngine(backend: Backend = Backend.GANESH) : AutoCloseable {
 
     fun setCameraView(on: Boolean) = DesktopNative.setCameraView(handle, on)
     fun setAccurateBlur(on: Boolean) = DesktopNative.setAccurateBlur(handle, on)
-    fun trim() {}
-    fun releaseBuffers() {}
+    fun trim() { if (handle != 0L) DesktopNative.trim(handle) }
+    fun releaseBuffers() = trim()
+    fun gpuBytes(): Long = if (handle == 0L) 0 else DesktopNative.gpuBytes(handle)
 
     fun renderPreview(target: org.jetbrains.skia.Bitmap, timeMs: Double, scale: Float, dx: Float, dy: Float, background: Int, selectedId: Long, handles: Int, view: PreviewView): Boolean {
         val pixels = target.peekPixels() ?: return false
@@ -76,6 +78,7 @@ class NativeEngine(backend: Backend = Backend.GANESH) : AutoCloseable {
     fun stillInto(timeMs: Double, width: Int, height: Int, out: ByteArray): Boolean = DesktopNative.stillInto(handle, timeMs, width, height, out)
     fun exportFrame(timeMs: Double, width: Int, height: Int, out: ByteArray): Int = DesktopNative.exportFrame(handle, timeMs, width, height, out)
     fun exportFlush(out: ByteArray?): Int = if (handle == 0L) 0 else DesktopNative.exportFlush(handle, out)
+    fun gpuLost(): Boolean = handle != 0L && DesktopNative.gpuLost(handle)
     fun previewStill(timeMs: Double, width: Int, height: Int, accurateBlur: Boolean): ByteArray? = DesktopNative.still(handle, timeMs, width, height, accurateBlur)
     fun shapeIcon(xml: String, size: Int, color: Int): ByteArray? = DesktopNative.shapeIcon(handle, xml, size, color)
 

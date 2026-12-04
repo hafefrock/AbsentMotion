@@ -32,9 +32,40 @@ internal const val AddedEffectStoredBytes = AddedEffectMaxBytes + 16 * 1024
 internal const val AddedEffectCategory = "added"
 internal const val AddedEffectPrefix = "user."
 private const val MaxPackEffects = 20
+private const val OfficialPackEffects = 500
 private val effectKey = Regex("[a-z0-9-]{1,40}")
 internal val addedEffectKey = Regex("[a-z0-9](?:[a-z0-9]|-(?!-)){0,31}\\.[a-z0-9-]{1,40}")
 internal const val AddedEffectBundleLimit = 32 * 1024 * 1024
+
+private val OldCategories = mapOf("stylize" to "drawing", "noise" to "procedural", "beat" to "move")
+
+private val MovedEffects = mapOf(
+    "stylize" to mapOf(
+        "duplex.dd-aurora" to "procedural", "duplex.dd-black-bars" to "key", "duplex.dd-body-cutout" to "key", "duplex.dd-bright-ray-glow" to "color",
+        "duplex.dd-dark-glow" to "color", "duplex.dd-dust-dissolve" to "opacity", "duplex.dd-electric-arc" to "procedural",
+        "duplex.dd-ember-disintegrate" to "opacity", "duplex.dd-eye-glow" to "procedural", "duplex.dd-fire-embers" to "procedural",
+        "duplex.dd-flame-aura" to "procedural", "duplex.dd-glow-rings" to "color", "duplex.dd-gold-glow" to "color", "duplex.dd-knockout-look" to "color",
+        "duplex.dd-light-rays" to "color", "duplex.dd-prism-glow" to "color", "duplex.dd-rainbow-stripes" to "procedural", "duplex.dd-sharpen" to "blur",
+        "duplex.dd-smoke-dissolve" to "opacity", "duplex.dd-soap-bubbles" to "procedural", "duplex.dd-soft-glow" to "color", "duplex.dd-tilted-slab" to "3d",
+        "toji-motion.3d-chrome" to "color", "toji-motion.anaglyph-3d" to "color", "toji-motion.bloom" to "color", "toji-motion.crt-monitor" to "distort",
+        "toji-motion.crystallize" to "distort", "toji-motion.dreamy-glow" to "color", "toji-motion.film-grain" to "procedural",
+        "toji-motion.glitch-blocks" to "distort", "toji-motion.mosaic" to "blur", "toji-motion.old-film" to "color", "toji-motion.ordered-dither" to "color",
+        "toji-motion.vhs-retro" to "distort",
+    ),
+    "move" to mapOf(
+        "duplex.dd-burn-wipe" to "key", "duplex.dd-dissolve" to "opacity", "duplex.dd-dust-wipe" to "key", "duplex.dd-halftone-wipe" to "key",
+        "duplex.dd-pixel-wipe" to "key", "duplex.dd-sand-disintegrate" to "opacity", "duplex.dd-scatter-transition" to "opacity",
+        "duplex.dd-tracking-boxes" to "drawing",
+    ),
+    "opacity" to mapOf(
+        "toji-motion.burning-wipe" to "key", "toji-motion.fade-noise" to "key", "toji-motion.luma-stamper" to "key", "toji-motion.wipe" to "key",
+    ),
+    "3d" to mapOf("duplex.dd-gaussian-splatting" to "drawing"),
+    "other" to mapOf("duplex.dd-starfield" to "procedural"),
+)
+
+private fun movedCategory(effect: String, category: String?): String? =
+    category?.let { MovedEffects[it]?.get(effect) ?: OldCategories[it] ?: it }
 
 internal fun creatorSlug(author: String): String {
     if (author.isBlank()) return "unknown"
@@ -80,7 +111,12 @@ internal data class AddedEffect(val definition: EffectDefinition, val json: JSON
     )
 }
 
-internal data class AddedEffectPreview(val effect: AddedEffect, val works: Boolean, val picture: ByteArray?)
+internal data class AddedEffectPreview(val effect: AddedEffect, val works: Boolean, val picture: ByteArray?, val hero: ByteArray? = null)
+
+internal fun List<AddedEffectPreview>.withPictures(pictures: Map<String, Pair<ByteArray?, ByteArray?>>) = map { preview ->
+    val (small, large) = pictures[preview.effect.definition.key] ?: return@map preview
+    preview.copy(picture = small ?: preview.picture, hero = large)
+}
 
 internal fun isAddedEffectFile(name: String): Boolean = name.substringAfterLast('.', "").lowercase(Locale.ROOT) in setOf("json", "abmfx")
 
@@ -99,7 +135,7 @@ internal fun EffectCatalog.sameAddedAuthor(effect: EffectDefinition): Boolean =
 
 private fun EffectParam.safe(): Boolean {
     if (!min.isFinite() || !max.isFinite() || !step.isFinite() || step <= 0f || min > max) return false
-    if (kind !in setOf("float", "angle", "point")) return true
+    if (kind !in setOf("float", "angle", "point", "wheel")) return true
     return default.split(',').all { it.trim().toFloatOrNull()?.isFinite() == true }
 }
 
@@ -108,7 +144,9 @@ private fun parseAddedEffect(bytes: ByteArray, keepSource: Boolean = false): Add
     val source = JSONObject(bytes.toString(Charsets.UTF_8))
     val key = source.opt("id") as? String
     val name = source.opt("name") as? String
-    val category = (source.opt("category") as? String)?.takeIf { it in EffectCatalog.Categories }
+    val author = (source.opt("author") as? String).orEmpty()
+    val slug = creatorSlug(author)
+    val category = movedCategory("$slug.$key", source.opt("category") as? String)?.takeIf { it in EffectCatalog.Categories }
     val params = source.opt("params") as? JSONArray
     val shader = source.opt("sksl") as? String
     require(key != null && effectKey.matches(key) && !name.isNullOrBlank())
@@ -119,15 +157,15 @@ private fun parseAddedEffect(bytes: ByteArray, keepSource: Boolean = false): Add
     for (field in listOf("description", "author", "licence")) {
         (source.opt(field) as? String)?.let { json.put(field, it) }
     }
+    for (field in listOf("passes", "images", "repeat", "when")) source.opt(field)?.let { json.put(field, it) }
     val version = if (source.has("version")) requireNotNull(addedEffectVersion(source.opt("version"))) else 1L
     json.put("version", version)
-    val author = (json.opt("author") as? String).orEmpty()
-    val slug = creatorSlug(author)
     val deviceKey = "$slug.$key"
     val parsed = EffectDefinition.parse(json, category)
     require(parsed.params.all { it.safe() })
     val effect = AddedEffect(parsed.copy(
         id = AddedEffectPrefix + deviceKey, key = deviceKey, addedAuthor = author, addedCreator = slug, addedVersion = version,
+        addedMoves = source.opt("category") == "move" || MovedEffects["move"]?.containsKey(deviceKey) == true,
     ), json)
     return if (keepSource) AddedEffectSource.read(source.optJSONObject("source"))?.let(effect::from) ?: effect else effect
 }
@@ -138,11 +176,12 @@ internal fun readAddedEffects(name: String, input: InputStream, cacheDir: File):
 private fun readAddedEffects(name: String, bytes: ByteArray, cacheDir: File): List<AddedEffect> =
     readAddedEffectEntries(name, bytes, cacheDir).map { (_, effect) -> effect.getOrThrow() }
 
-internal fun readAddedEffectEntries(name: String, input: InputStream, cacheDir: File) =
-    readAddedEffectEntries(name, input.effectBytes(), cacheDir)
+internal fun readAddedEffectEntries(name: String, input: InputStream, cacheDir: File, official: Boolean = false) =
+    readAddedEffectEntries(name, input.effectBytes(if (official) app.absentmotion.library.OfficialPackMaxBytes.toInt() else AddedEffectMaxBytes), cacheDir, official)
 
-private fun readAddedEffectEntries(name: String, bytes: ByteArray, cacheDir: File): List<Pair<String, Result<AddedEffect>>> {
-    require(isAddedEffectFile(name) && bytes.size in 1..AddedEffectMaxBytes)
+private fun readAddedEffectEntries(name: String, bytes: ByteArray, cacheDir: File, official: Boolean = false): List<Pair<String, Result<AddedEffect>>> {
+    val most = if (official) OfficialPackEffects else MaxPackEffects
+    require(isAddedEffectFile(name) && bytes.size in 1..(if (official) app.absentmotion.library.OfficialPackMaxBytes.toInt() else AddedEffectMaxBytes))
     if (name.endsWith(".json", ignoreCase = true)) return listOf(effectEntry(name, bytes))
     val temp = File.createTempFile("effect-pack-", ".abmfx", cacheDir)
     try {
@@ -150,8 +189,8 @@ private fun readAddedEffectEntries(name: String, bytes: ByteArray, cacheDir: Fil
         return ZipFile(temp).use { zip ->
             val entries = zip.entries().asSequence().filter {
                 !it.isDirectory && '/' !in it.name && '\\' !in it.name && it.name.endsWith(".json", ignoreCase = true)
-            }.take(MaxPackEffects + 1).toList()
-            require(entries.size in 1..MaxPackEffects)
+            }.take(most + 1).toList()
+            require(entries.size in 1..most)
             entries.map { entry -> zip.getInputStream(entry).use { effectEntry(entry.name, it.effectBytes()) } }.also { read ->
                 val keys = read.mapNotNull { it.second.getOrNull()?.definition?.key }
                 require(keys.size == keys.toSet().size)
@@ -220,6 +259,7 @@ internal class AddedEffectStore(private val filesDir: File, private val preferen
     private val directory = File(filesDir, "effects-added")
     private fun definition(key: String) = File(directory, "$key.json")
     fun picture(key: String) = File(directory, "$key.webp")
+    fun hero(key: String) = File(directory, "$key.hero.webp")
 
     fun definitions(): List<EffectDefinition> = synchronized(lock) {
         directory.listFiles().orEmpty().filter {
@@ -268,6 +308,7 @@ internal class AddedEffectStore(private val filesDir: File, private val preferen
                 require(json.size <= AddedEffectStoredBytes)
                 changes[definition(key)] = File(staging, "$key.json").apply { writeBytes(json) }
                 changes[picture(key)] = preview.picture?.let { bytes -> File(staging, "$key.webp").apply { writeBytes(bytes) } }
+                changes[hero(key)] = preview.hero?.let { bytes -> File(staging, "$key.hero.webp").apply { writeBytes(bytes) } }
             }
             for (file in changes.keys) if (file.exists()) {
                 check(file.isFile)
@@ -294,6 +335,7 @@ internal class AddedEffectStore(private val filesDir: File, private val preferen
         require(addedEffectKey.matches(key))
         Files.deleteIfExists(definition(key).toPath())
         picture(key).delete()
+        hero(key).delete()
         Unit
     }
 
@@ -343,7 +385,7 @@ internal fun EffectCatalog.changeAddedEffects(
 private fun removeEffectXml(id: String) = XmlNode("effect", mapOf("id" to id, "remove" to "true")).toXml()
 
 internal fun addedEffectSample(context: Context): Bitmap? =
-    context.assets.open("presets/placeholders/city.webp").use { BitmapFactory.decodeStream(it) }
+    context.assets.open("effects/sample.webp").use { BitmapFactory.decodeStream(it) }
 
 internal fun previewAddedEffect(native: NativeEngine, effect: AddedEffect, sample: Bitmap?): AddedEffectPreview {
     val definition = effect.definition.copy(id = "${AddedEffectPrefix}-preview.shader")

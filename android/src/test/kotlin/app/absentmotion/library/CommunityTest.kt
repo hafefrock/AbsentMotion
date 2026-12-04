@@ -186,6 +186,18 @@ class CommunityTest {
         assertNull(effect.thumbnail)
     }
 
+    @Test fun officialEffectPacksMayBeBigAndCountAsDownloadedOnceEveryEffectIsInstalled() {
+        fun item(name: String, bytes: Int, official: Boolean) =
+            """{"kind":"effect","name":"$name","title":"Pack","file":"effects/$name/$name.abmfx","bytes":$bytes,"sha256":"$shaA","official":$official,""" +
+                """"contents":[{"id":"maker.one","name":"One","version":1},{"id":"maker.two","name":"Two","version":2}]}"""
+        val items = parseCommunityIndex("""{"format":"absentmotion-community","version":2,"items":[${item("big", 2 shl 20, true)},${item("plain", 2 shl 20, false)}]}""", 60).items
+        val pack = items.single()
+        assertTrue(pack.official)
+        fun added(key: String, version: Long) = app.absentmotion.effects.EffectDefinition("user.$key", key, key, "color", "", emptyList(), addedVersion = version)
+        assertFalse(pack.installedIn(app.absentmotion.effects.EffectCatalog(listOf(added("maker.one", 1), added("maker.two", 1)))))
+        assertTrue(pack.installedIn(app.absentmotion.effects.EffectCatalog(listOf(added("maker.one", 1), added("maker.two", 2)))))
+    }
+
     @Test fun parsesCreditAndUsableContentsAndPicksPacksForTheRequiredVersions() {
         fun entry(id: String, version: String, name: String = "Colour") =
             """{"id":"$id","name":"$name","version":$version}"""
@@ -209,6 +221,113 @@ class CommunityTest {
         val shadow = AddedEffectUse("user.alice.shadow", "Shadow", 1, null)
         assertEquals(mapOf(index.items[1] to listOf(colour, glow)), index.effectPacks(listOf(colour, glow, shadow)))
         assertTrue(index.effectPacks(listOf(colour.copy(version = 3))).isEmpty())
+    }
+
+    @Test fun packEffectsThatNeedANewerAppAreLeftOutOfTheListAndTheInstall() {
+        val index = parseCommunityIndex("""{"format":"absentmotion-community","version":2,"items":[{"kind":"effect","name":"toji-motion","official":true,""" +
+            """"file":"effects/toji-motion/toji-motion.abmfx","bytes":20,"sha256":"$shaA","minVersion":61,"contents":[""" +
+            """{"id":"toji-motion.glow","name":"Glow","version":1},{"id":"toji-motion.blur","name":"Blur","version":1,"minVersion":62},""" +
+            """{"id":"toji-motion.passes","name":"Passes","version":1,"minVersion":63}]}]}""", 62)
+        val pack = index.items.single()
+        assertEquals(listOf("toji-motion.glow", "toji-motion.blur"), pack.contents.map { it.id })
+        assertEquals(setOf("toji-motion.passes"), pack.tooNew)
+        fun read(key: String) = key to Result.success(app.absentmotion.effects.AddedEffect(
+            app.absentmotion.effects.EffectDefinition("user.$key", key, key, "color", "", emptyList()), org.json.JSONObject()))
+        assertEquals(listOf("toji-motion.glow", "toji-motion.blur"), pack.runnable(listOf(read("toji-motion.glow"), read("toji-motion.blur"), read("toji-motion.passes"))).map { it.first })
+        fun added(key: String) = app.absentmotion.effects.EffectDefinition("user.$key", key, key, "color", "", emptyList())
+        assertTrue(pack.installedIn(app.absentmotion.effects.EffectCatalog(listOf(added("toji-motion.glow"), added("toji-motion.blur")))))
+    }
+
+    @Test fun packsShowTheirOwnPictureOrTheirCoverEffect() {
+        fun pack(name: String, extra: Map<String, String>) = org.json.JSONObject(extra).put("kind", "effect").put("name", name)
+            .put("file", "effects/$name/$name.abmfx").put("bytes", 20).put("sha256", shaA)
+            .put("contents", org.json.JSONArray(listOf("one", "two").map { org.json.JSONObject().put("id", "maker.$it").put("name", it).put("version", 1) }))
+        val packs = listOf(pack("covered", mapOf("cover" to "maker.two")), pack("pictured", mapOf("thumbnail" to "effects/pictured/thumb.webp")),
+            pack("unknown", mapOf("cover" to "maker.nine", "thumbnail" to "../x.webp")))
+        val items = parseCommunityIndex(org.json.JSONObject().put("format", "absentmotion-community").put("version", 2).put("items", org.json.JSONArray(packs)).toString(), 60).items
+        assertEquals(listOf("maker.two", "maker.one", "maker.one"), items.map { it.coverContent()?.id })
+        assertEquals(listOf(null, "effects/pictured/thumb.webp", null), items.map { it.thumbnail })
+        assertNull(items.last().cover)
+    }
+
+    @Test fun packPicturesDownloadSideBySide() {
+        val started = System.nanoTime()
+        val order = inParallel(24, 12) { i -> Thread.sleep(100); i }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertEquals((0 until 24).toList(), order)
+        assertTrue("24 pictures of 100 ms took $ms ms", ms < 1200)
+    }
+
+    @Test fun cancelledPackPicturesReportNoProgressAfterwards() {
+        val slow = java.util.concurrent.CountDownLatch(1)
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            if (exchange.requestURI.path.endsWith("slow.webp")) { asked.countDown(); slow.await() }
+            exchange.sendResponseHeaders(404, -1)
+            exchange.close()
+        }
+        val threads = java.util.concurrent.Executors.newCachedThreadPool()
+        server.executor = threads
+        server.start()
+        val base = "http://127.0.0.1:${server.address.port}/"
+        val old = CommunityFeed.source
+        CommunityFeed.source = object : app.absentmotion.ui.home.UpdateSource {
+            override val releases = base
+            override val https = false
+            override fun asset(tag: String, name: String) = base + name
+            override fun allows(url: URI, first: Boolean) = url.host == "127.0.0.1" && url.port == server.address.port
+        }
+        try {
+            val contents = listOf("fast", "slow").map { org.json.JSONObject().put("id", "maker.$it").put("name", it).put("version", 1).put("thumbnail", "effects/pack/$it.webp") }
+            val item = parseCommunityIndex(org.json.JSONObject().put("format", "absentmotion-community").put("version", 2).put("items", org.json.JSONArray(listOf(
+                org.json.JSONObject().put("kind", "effect").put("name", "pack").put("file", "effects/pack/pack.abmfx").put("bytes", 20).put("sha256", shaA)
+                    .put("contents", org.json.JSONArray(contents))))).toString(), 60).items.single()
+            val calls = java.util.concurrent.atomic.AtomicInteger()
+            val worker = Thread { runCatching { CommunityClient(tmp.newFolder()).effectPictures(item) { calls.incrementAndGet() } } }
+            worker.start()
+            assertTrue(asked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            worker.interrupt()
+            worker.join(5000)
+            assertFalse(worker.isAlive)
+            val before = calls.get()
+            slow.countDown()
+            Thread.sleep(500)
+            assertEquals(before, calls.get())
+        } finally {
+            slow.countDown()
+            CommunityFeed.source = old
+            server.stop(0)
+            threads.shutdownNow()
+        }
+    }
+
+    @Test fun effectThumbnailsMustSitInTheItemFolderWithTheRightKindAndSize() {
+        fun entry(thumbnail: Any, hero: Any) = org.json.JSONObject().put("id", "alice.glow").put("name", "Glow").put("version", 1)
+            .put("thumbnail", thumbnail).put("hero", hero).toString()
+        val folder = "effects/glow-pack/thumbs"
+        val entries = listOf(
+            entry("$folder/glow.webp", "$folder/glow.hero.webp"),
+            entry("effects/other/thumbs/glow.webp", "$folder/glow.png"),
+            entry("$folder/../glow.webp", 42),
+        )
+        val item = parseCommunityIndex("""{"format":"absentmotion-community","version":2,"items":[
+            {"kind":"effect","name":"glow-pack","file":"effects/glow-pack/glow-pack.abmfx","bytes":20,"sha256":"$shaA","contents":[${entries.joinToString()}]}]}""", 52).items.single()
+        assertEquals(CommunityEffectContent("alice.glow", "Glow", 1, "$folder/glow.webp", "$folder/glow.hero.webp"), item.contents[0])
+        assertEquals(listOf(null to null, null to null), item.contents.drop(1).map { it.thumbnail to it.hero })
+
+        val webp = "RIFF".toByteArray() + ByteArray(4) + "WEBPVP8X".toByteArray() + ByteArray(10)
+        val animated = webp.copyOf().also { it[20] = 2 }
+        val avif = ByteArray(3) + byteArrayOf(24) + "ftypavifmif1".toByteArray() + ByteArray(10)
+        assertTrue(communityEffectPicture(webp, hero = false))
+        assertTrue(communityEffectPicture(webp, hero = true))
+        assertTrue(communityEffectPicture(animated, hero = false))
+        assertFalse(communityEffectPicture(animated, hero = true))
+        assertFalse(communityEffectPicture(avif, hero = true))
+        assertFalse(communityEffectPicture(avif, hero = false))
+        assertTrue(communityEffectPicture(webp + ByteArray(EFFECT_PICTURE_MAX_BYTES.toInt() - webp.size), hero = false))
+        assertFalse(communityEffectPicture(webp + ByteArray(EFFECT_PICTURE_MAX_BYTES.toInt() - webp.size + 1), hero = false))
+        assertFalse(communityEffectPicture("RIFF".toByteArray(), hero = false))
     }
 
     @Test fun parseCommunityIndexSkipsBadItemsClipsTextAndFiltersMinVersion() {
@@ -482,6 +601,21 @@ class CommunityTest {
         val unknown = item("Unknown", added = "")
         val invalid = item("Invalid", added = "2026-02-30")
         assertEquals(listOf(newest, old, unknown, invalid), communityMatches(listOf(unknown, old, invalid, newest)))
+    }
+
+    @Test fun newGroupsItemsByDayInTheUsersTimeZoneNewestFirst() {
+        val late = item("Late", added = "2026-11-24T02:29:06Z")
+        val afternoon = item("Afternoon", added = "2026-11-23T20:00:00Z")
+        val early = item("Early", added = "2026-11-23T03:42:14Z")
+        val dateOnly = item("Date only", added = "2026-11-22")
+        val unknown = item("Unknown", added = "")
+        val all = listOf(unknown, dateOnly, early, afternoon, late)
+        val day = { d: Int -> java.time.LocalDate.of(2026, 11, d) }
+        assertEquals(listOf(day(24) to listOf(late), day(23) to listOf(afternoon, early), day(22) to listOf(dateOnly)),
+            communityDays(all, java.time.ZoneOffset.UTC))
+        assertEquals(listOf(day(23) to listOf(late, afternoon), day(22) to listOf(early, dateOnly)),
+            communityDays(all, java.time.ZoneId.of("America/New_York")))
+        assertTrue(communityDays(listOf(unknown), java.time.ZoneOffset.UTC).isEmpty())
     }
 
     @Test fun aToZUsesTheChosenLocale() {

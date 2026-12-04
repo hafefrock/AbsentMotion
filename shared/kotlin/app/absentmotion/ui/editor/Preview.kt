@@ -80,7 +80,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import app.absentmotion.editor.EditorPanel
 import app.absentmotion.editor.EditorState
+import app.absentmotion.editor.cameraDragged
 import app.absentmotion.editor.clearSelection
+import app.absentmotion.editor.viewedCamera
 import app.absentmotion.editor.MultiSelect
 import app.absentmotion.editor.place
 import app.absentmotion.editor.withWorldLocation
@@ -97,7 +99,6 @@ import app.absentmotion.model.Pt
 import app.absentmotion.platform.Matrix
 import app.absentmotion.engine.PreviewView
 import app.absentmotion.model.withGradient
-import app.absentmotion.model.cameraGesture
 import app.absentmotion.model.gradient
 import app.absentmotion.model.PropRef
 import app.absentmotion.model.textAlign
@@ -108,6 +109,7 @@ import app.absentmotion.ui.editor.panels.EyedropperLoupe
 import app.absentmotion.ui.editor.panels.SnapScene
 import app.absentmotion.ui.editor.panels.pivotFrame
 import app.absentmotion.ui.editor.panels.previewSnapAxes
+import app.absentmotion.library.PreviewQuality
 import app.absentmotion.ui.editor.panels.snapScene
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import app.absentmotion.ui.theme.Am
@@ -144,16 +146,16 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     val scene = state.scene
     val editingText = state.livePanel == EditorPanel.EditText
     val mediaRevision by state.engine.mediaRevision.collectAsState()
-    val fixedView = state.drawing is app.absentmotion.editor.TrackMode
+    val fixedView = state.drawing is app.absentmotion.editor.TrackMode || state.drawing is app.absentmotion.editor.FaceMode
     val viewZoom = if (fixedView) 1f else state.canvasZoom
     val viewPan = if (fixedView) Offset.Zero else state.canvasPan
     val (scale, dx, dy) = previewFrame(size.width.toFloat(), size.height.toFloat(), with(LocalDensity.current) { reserveEnd.toPx() }, scene.width.toFloat(), scene.height.toFloat(), viewZoom, viewPan)
-    val divisor = state.settings.previewQuality.divisor
+    var gesture by remember { mutableIntStateOf(IDLE) }
+    val divisor = if (state.settings.quickerWhileMoving && (state.playing || gesture != IDLE)) PreviewQuality.Quarter.divisor else state.settings.previewQuality.divisor
     val quality = 1f / divisor
     val selection = if (MultiSelect.ids.isNotEmpty()) MultiSelect.ids.toList() else listOfNotNull(state.selectedId)
     val refPx = if (LocalWide.current) LocalDensity.current.density * PhoneWidth.value / 1080f else 0f
 
-    var gesture by remember { mutableIntStateOf(IDLE) }
     var tapGeneration by remember { mutableIntStateOf(0) }
     val handles = when {
         state.drawing != null -> state.drawing!!.handlesCode
@@ -190,14 +192,8 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     }
     LaunchedEffect(baseView) {
         if (baseView != null) {
-            var wasCached = false
-            snapshotFlow { state.timeMs to cachedPlaying.value }.collect { (timeMs, cached) ->
-                if (!cached) {
-                    val serial = state.engine.setView(baseView.copy(timeMs = timeMs).also { state.previewView = it })
-                    live.requested = serial
-                    if (wasCached) live.handoff = serial
-                }
-                wasCached = cached
+            snapshotFlow { Triple(state.timeMs, state.frame, cachedPlaying.value) }.collect { (timeMs, frame, cached) ->
+                if (cached) live.onCached(frame) else live.onLive(state.engine.setView(baseView.copy(timeMs = timeMs).also { state.previewView = it }))
             }
         }
     }
@@ -248,11 +244,10 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
 
     val scope = rememberCoroutineScope()
     val tick = rememberHaptic(state)
-    val snapScene by produceState<SnapScene?>(null, state.selectedId, state.scene.layers, state.timeMs, state.playing) {
+    val snapScene by produceState<SnapScene?>(null, state.selectedId, state.scene.layers, state.playing) {
         val id = state.selectedId ?: return@produceState
         if (state.playing) return@produceState
-        delay(120)
-        value = state.snapScene(id)
+        snapshotFlow { state.timeMs }.collectLatest { delay(120); value = state.snapScene(id) }
     }
     val currentScale by rememberUpdatedState(scale)
     val currentOffset by rememberUpdatedState(Offset(dx, dy))
@@ -303,6 +298,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                 val from = last
                 if (from == null) {
                     if (event.type != PointerEventType.Press || !event.buttons.isTertiaryPressed) continue
+                    app.absentmotion.platform.dragPastEdgeNow()
                     last = change.position
                     state.zoomShown++
                 } else if (event.buttons.isTertiaryPressed) {
@@ -318,7 +314,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         awaitPointerEventScope { while (true) touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed } }
     }
     Box(modifier.background(Am.PreviewBg).onSizeChanged { size = it }.onGloballyPositioned { origin = it.positionInRoot() }.then(wheelView).then(middlePan).then(touchWatch)) {
-        app.absentmotion.platform.SceneSurface(state.engine, divisor, size, Modifier.fillMaxSize()) { state.previewSurface = it }
+        app.absentmotion.platform.SceneSurface(state.engine, divisor, size, Modifier.fillMaxSize(), stillKey = state) { state.previewSurface = it }
         CachedFrame(state, cacheUsable, live, dx, dy, scene.width * scale, scene.height * scale)
         if (state.countInRemaining > 0) Text(
             state.countInRemaining.toString(), Modifier.align(Alignment.Center), color = Color.White,
@@ -467,7 +463,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                                 val to = inLayer(position)
                                 val width = adjustBox?.let { it[2] - it[0] } ?: 0f
                                 val height = adjustBox?.let { it[3] - it[1] } ?: 0f
-                                if (from != null && to != null && width > 0f && height > 0f) adjusting.move(to.x - from.x, to.y - from.y, width, height)
+                                if (!adjusting.scene && from != null && to != null && width > 0f && height > 0f) adjusting.move(to.x - from.x, to.y - from.y, width, height)
                                 else (step / currentScale).let { adjusting.move(it.x, it.y, state.scene.width.toFloat(), state.scene.height.toFloat()) }
                             }
                         } else if (moved && cropFrom != null && startQuad != null && cropGrab >= 0 && fingers == 1) {
@@ -488,7 +484,8 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
                             gesture = HIDDEN
                             val move = (pan + held) / currentScale
                             held = Offset.Zero
-                            state.editSelected(key = "preview-gesture") { it.cameraGesture(move.x, move.y, zoom) }
+                            val lens = state.cameraMode && state.scene.viewedCamera(state.sampleMs)?.id == startLayer.id
+                            state.editSelected(key = "preview-gesture") { state.scene.cameraDragged(it, state.sampleMs, move.x, move.y, zoom, lens) }
                         } else if (moved && turning != null && !(canvasGesture && fingers > 1)) {
                             gesture = HIDDEN
                             turning(if (fingers > 1) Offset.Zero else (pan + held) / density, if (fingers > 1) event.calculateRotation() else 0f)

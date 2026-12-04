@@ -167,6 +167,7 @@ class HelpLocaleTest(unittest.TestCase):
     def test_changed_structure_is_rejected(self):
         self.assertTrue(any("heading levels" in p for p in self.problems(lambda d: d["pages"]["settings"].update(body=d["pages"]["settings"]["body"].replace("## ", "### ", 1)))))
         self.assertTrue(any("blocks differ" in p for p in self.problems(lambda d: d["pages"]["getting-started"].update(body=d["pages"]["getting-started"]["body"].replace("::: app", "::: site", 1)))))
+        self.assertTrue(any("placeholders" in p for p in self.problems(lambda d: d["pages"]["keyboard-shortcuts"].update(body=d["pages"]["keyboard-shortcuts"]["body"].replace("{{keys:cmd Scroll}}", "{{keys:ctrl Scroll}}", 1)))))
 
     def test_unsafe_markup_is_rejected(self):
         self.assertTrue(any("raw HTML" in p for p in self.problems(lambda d: d["pages"]["settings"].update(body=d["pages"]["settings"]["body"] + "\n\n<script>alert(1)</script>"))))
@@ -237,6 +238,23 @@ class WebsiteSearchTest(unittest.TestCase):
         self.assertEqual(("SoftwareApplication", "0"), (app["@type"], app["offers"]["price"]))
         self.assertNotIn("ld+json", self.files["getting-started.html"].decode())
         self.assertIn("assets/og.png", self.files)
+
+    def test_moved_effect_pages_redirect_to_the_new_page(self):
+        site = dict(self.files)
+        sb.add_moved(site, sb.load_effects(), True)
+        stub = site["effects/framerate.html"].decode()
+        self.assertIn('content="0; url=timequantization"', stub)
+        self.assertIn('<link rel="canonical" href="%seffects/timequantization">' % sb.SITE_URL, stub)
+        self.assertNotIn(sb.SITE_URL + "effects/framerate", site["sitemap.xml"].decode())
+        english = sb.Site("app")
+        app = english.build()
+        locale = make(english, "ar", locale_data(english, "ar"))
+        app.update(sb.Site("app", locale, english).build(), **{"assets/rtl.css": sb.RTL_CSS.encode()})
+        sb.add_moved(app, english.effects, False)
+        for path in ("effects/liftgammagain.html", "ar/effects/liftgammagain.html"):
+            self.assertIn('content="0; url=colortune.html"', app[path].decode())
+        self.assertIn('<html lang="ar" dir="rtl">', app["ar/effects/framerate.html"].decode())
+        self.assertEqual([], sb.check_links(site, "site") + sb.check_links(app, "app") + sb.check_app_html(app))
 
 
 if __name__ == "__main__":

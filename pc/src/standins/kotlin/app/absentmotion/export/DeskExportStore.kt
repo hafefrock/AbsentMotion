@@ -5,9 +5,19 @@ import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
 import app.absentmotion.R
+import app.absentmotion.desk.DeskOs
+import app.absentmotion.i18n.AppText
 import app.absentmotion.i18n.txt
+import app.absentmotion.pc.engine.DesktopNative
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.util.concurrent.ConcurrentHashMap
 
 class MediaStoreExport(context: Context) : ExportStore {
     fun discardAbandoned() {
@@ -36,22 +46,77 @@ class MediaStoreExport(context: Context) : ExportStore {
     private companion object {
         val Lock = Any()
         val mine = HashSet<String>()
+        val moved = ConcurrentHashMap<File, File>()
     }
 
-    private fun dir(mime: String, folder: String?): File {
-        val root = (System.getProperty("am.exports")?.let(::File) ?: Environment.getExternalStorageDirectory()).resolve(rootFor(mime)).resolve(AppFolder)
+    private fun preferred(root: String): File {
+        System.getProperty("am.exports")?.let { return File(it).resolve(root) }
+        val known = if (DeskOs.windows) DesktopNative.exportFolder(root) else null
+        return known?.let(::File) ?: Environment.getExternalStorageDirectory().resolve(root)
+    }
+
+    private fun base(mimeOrRoot: String): File = preferred(rootFor(mimeOrRoot)).let { moved[it] ?: it }
+
+    private fun dir(base: File, folder: String?): File {
+        val root = base.resolve(AppFolder)
         return if (folder == null) root else root.resolve(folder)
     }
 
+    private fun dir(mime: String, folder: String?): File = dir(base(mime), folder)
+
+    internal fun folder(mime: String): File = dir(mime, null)
+
+    private fun space(dir: File) = exportSpaceAt(dir, app.absentmotion.platform.homeShort(dir.path), useParent = false)
+
+    override fun storage(mime: String): ExportSpace {
+        val dir = dir(mime, null)
+        val existing = generateSequence(dir.absoluteFile) { it.parentFile }.firstOrNull { it.exists() }
+        return if (existing?.isDirectory == true) exportSpaceAt(existing, app.absentmotion.platform.homeShort(dir.path), useParent = false)
+        else ExportSpace(app.absentmotion.platform.homeShort(dir.path), null)
+    }
+
+    private fun folderError(dir: File, error: IOException): ExportError {
+        if (DeskOs.windows && error is AccessDeniedException) return ExportError(txt(R.string.export_error_windows_folder_access, dir.path), error)
+        val reason = (error as? FileSystemException)?.reason ?: notFolder(dir)?.let { AppText.get(R.string.export_folder_not_folder, it.path) }
+        return ExportError(if (reason == null) txt(R.string.export_error_folder, dir.path) else txt(R.string.library_text_value, AppText.get(R.string.export_error_folder, dir.path) + "\n" + reason), error)
+    }
+
+    private fun notFolder(dir: File): File? = generateSequence(dir.absoluteFile) { it.parentFile }
+        .firstOrNull { Files.exists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }?.takeUnless { it.isDirectory }
+
     override fun open(folder: String?, name: String, mime: String): OpenExport {
-        val dir = dir(mime, folder).also { it.mkdirs() }
-        if (ExportDebug.fakeFreeBytes < 0 && dir.usableSpace < MinFreeBytes) throw StorageFullException()
-        val part = File(dir, ".${System.nanoTime()}.part")
-        val access = try { java.io.RandomAccessFile(part, "rw") } catch (t: Throwable) { throw ExportError(txt(R.string.export_error_create, name, dir.path), t) }
+        val root = rootFor(mime)
+        val preferred = preferred(root)
+        val home = File(System.getProperty("user.home"))
+        var failure: ExportError? = null
+        val (dir, part) = listOfNotNull(moved[preferred], preferred, home.resolve(root), home.resolve(Environment.DIRECTORY_DOWNLOADS)).distinct().firstNotNullOfOrNull { base ->
+            val dir = dir(base, folder)
+            try {
+                Files.createDirectories(dir.toPath())
+                dir to File.createTempFile(".export-", ".part", dir).also { if (base == preferred) moved.remove(preferred) else moved[preferred] = base }
+            } catch (e: IOException) {
+                if (base == preferred) failure = folderError(dir, e)
+                null
+            }
+        } ?: throw failure!!
+        val access = try {
+            space(dir).requireStorage()
+            RandomAccessFile(part, "rw")
+        } catch (e: IOException) {
+            part.delete()
+            if (e is StorageFullException) throw e
+            throw ExportError(txt(R.string.export_error_create, name, dir.path), e)
+        }
         note(part.path, true)
-        return OpenExport(access.fd, access::close, {
+        tracked(access, part)
+        return OpenExport(access.fd, { untrack(access) }, {
             val target = freeFile(dir, name)
-            if (!part.renameTo(target)) throw ExportError(txt(R.string.export_error_write, name))
+            try {
+                Files.move(part.toPath(), target.toPath())
+            } catch (e: IOException) {
+                if (DeskOs.windows && e is AccessDeniedException) throw folderError(dir, e)
+                throw ExportError(txt(R.string.export_error_write, name), e)
+            }
             note(part.path, false)
             Uri.fromFile(target)
         }, { part.delete(); note(part.path, false) })
@@ -70,8 +135,9 @@ class MediaStoreExport(context: Context) : ExportStore {
 
     override fun location(where: String): String {
         val first = where.substringBefore('/')
+        if (DeskOs.windows || moved.containsKey(preferred(rootFor(first)))) return app.absentmotion.platform.homeShort(base(first).resolve(where.substringAfter('/', "")).path)
         val local = where.replaceFirst(first, rootFor(first))
-        return if (app.absentmotion.desk.DeskOs.windows || local.startsWith("/")) local else "~/$local"
+        return if (local.startsWith("/")) local else "~/$local"
     }
 
     override fun delete(uri: Uri) { uri.toFile()?.delete() }
@@ -86,6 +152,27 @@ class MediaStoreExport(context: Context) : ExportStore {
     }
 }
 
+private val openExports = ConcurrentHashMap<java.io.FileDescriptor, Pair<File, RandomAccessFile>>()
+
+private fun tracked(access: RandomAccessFile, file: File) { openExports[access.fd] = file to access }
+
+private fun untrack(access: RandomAccessFile) {
+    openExports.remove(access.fd)
+    access.close()
+}
+
+internal fun adoptExport(out: java.io.FileDescriptor, finished: File): Boolean {
+    val (file, access) = openExports[out] ?: return false
+    if (!runCatching { Files.getFileStore(finished.toPath()) == Files.getFileStore(file.absoluteFile.parentFile.toPath()) }.getOrDefault(false)) return false
+    access.close()
+    try {
+        Files.move(finished.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+    } catch (e: IOException) {
+        RandomAccessFile(file, "rw").use { copyInto(finished, it.fd) }
+    }
+    return true
+}
+
 internal fun freeFile(dir: File, name: String): File {
     dir.mkdirs()
     val base = name.substringBeforeLast('.')
@@ -94,12 +181,15 @@ internal fun freeFile(dir: File, name: String): File {
 }
 
 class FolderExport(private val dir: File) : ExportStore {
+    override fun storage(mime: String): ExportSpace = exportSpaceAt(dir, app.absentmotion.platform.homeShort(dir.path))
+
     override fun open(folder: String?, name: String, mime: String): OpenExport {
         val file = File(if (folder == null) dir else File(dir, folder), name)
         file.parentFile!!.mkdirs()
         val access = java.io.RandomAccessFile(file, "rw")
         access.setLength(0)
-        return OpenExport(access.fd, access::close, { Uri.fromFile(file) }, { file.delete() })
+        tracked(access, file)
+        return OpenExport(access.fd, { untrack(access) }, { Uri.fromFile(file) }, { file.delete() })
     }
 
     override fun save(folder: String?, name: String, mime: String, write: (OutputStream) -> Unit): Uri {
@@ -109,7 +199,7 @@ class FolderExport(private val dir: File) : ExportStore {
         return Uri.fromFile(file)
     }
 
-    override fun delete(uri: Uri) { uri.path?.let { File(it).delete() } }
+    override fun delete(uri: Uri) { uri.toFile()?.delete() }
 
     override fun sequenceFolder(name: String, mime: String): String = freeFolder(dir, name)
 }
@@ -119,10 +209,6 @@ fun freeSpace(): Long = ExportDebug.fakeFreeBytes.takeIf { it >= 0 } ?: minOf(
     File(android.content.Desk.context.cacheDir, "export").also { it.mkdirs() }.usableSpace,
 )
 
-fun ensureStorage() {
-    if (freeSpace() < MinFreeBytes) throw StorageFullException()
-}
-
 internal fun fdStream(fd: java.io.FileDescriptor): OutputStream = object : java.io.FilterOutputStream(java.io.FileOutputStream(fd)) {
     override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
     override fun close() = flush()
@@ -131,9 +217,29 @@ internal fun fdStream(fd: java.io.FileDescriptor): OutputStream = object : java.
 class BundleFolder(private val dir: File) : ExportStore {
     override fun open(folder: String?, name: String, mime: String): OpenExport {
         if (!dir.isDirectory) throw ExportError(txt(R.string.export_error_create, name, dir.path))
-        val file = freeFile(dir, name)
-        val access = try { java.io.RandomAccessFile(file, "rw") } catch (t: Throwable) { throw ExportError(txt(R.string.export_error_create, name, dir.path), t) }
-        return OpenExport(access.fd, access::close, { Uri.fromFile(file) }, { file.delete() })
+        val parent = if (folder == null) dir else File(dir, folder)
+        val part = try {
+            Files.createDirectories(parent.toPath())
+            generateSequence { File(parent, "$name.${java.util.UUID.randomUUID().toString().take(8)}.part") }.take(8).firstOrNull { it.createNewFile() } ?: throw IOException(parent.path)
+        } catch (t: Throwable) { throw ExportError(txt(R.string.export_error_create, name, parent.path), t) }
+        val access = try { java.io.RandomAccessFile(part, "rw") } catch (t: Throwable) { part.delete(); throw ExportError(txt(R.string.export_error_create, name, parent.path), t) }
+        tracked(access, part)
+        return OpenExport(access.fd, { untrack(access) }, {
+            val file = try {
+                generateSequence { freeFile(parent, name) }.take(100).firstOrNull { it.createNewFile() } ?: throw IOException(name)
+            } catch (e: IOException) {
+                part.delete()
+                throw ExportError(txt(R.string.export_error_create, name, parent.path), e)
+            }
+            try {
+                Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: IOException) {
+                part.delete()
+                file.delete()
+                throw ExportError(txt(R.string.export_error_create, name, parent.path), e)
+            }
+            Uri.fromFile(file)
+        }, { part.delete() })
     }
 
     override fun save(folder: String?, name: String, mime: String, write: (OutputStream) -> Unit): Uri {
@@ -149,7 +255,10 @@ class BundleFolder(private val dir: File) : ExportStore {
 
     override fun location(where: String): String = app.absentmotion.platform.homeShort(dir.path)
 
-    override fun delete(uri: Uri) { uri.path?.let { File(it).delete() } }
+    override fun storage(mime: String): ExportSpace =
+        if (dir.isDirectory) exportSpaceAt(dir, location("")) else ExportSpace(location(""), null)
+
+    override fun delete(uri: Uri) { uri.toFile()?.delete() }
 
     override fun sequenceFolder(name: String, mime: String): String = freeFolder(dir, name)
 }

@@ -1,7 +1,7 @@
 {
  "id": "radialshadow",
  "name": "Radial Shadow",
- "category": "stylize",
+ "category": "color",
  "since": "3.0.0",
  "description": "Casts long shadows from the opaque parts of the layer, spreading out away from a light point.",
  "params": [

@@ -58,6 +58,8 @@ import java.awt.event.InputEvent
 import java.awt.event.KeyEvent.VK_B
 import java.awt.event.KeyEvent.VK_C
 import java.awt.event.KeyEvent.VK_D
+import java.awt.event.KeyEvent.VK_Q
+import java.awt.event.KeyEvent.VK_W
 import java.awt.event.KeyEvent.VK_J
 import java.awt.event.KeyEvent.VK_K
 import java.awt.event.KeyEvent.VK_V
@@ -151,6 +153,20 @@ class DeskShortcutsTest {
         } finally { DeskShortcuts.resetAll() }
     }
 
+    @Test fun aSavedBindingKeepsAKeyThatLaterBecameADefault() {
+        data("newdefault")
+        try {
+            val up = MenuKey(Key.DirectionUp, command = false)
+            android.content.SharedPreferences.named("desk").edit().putString("shortcuts", DeskShortcuts.encode(mapOf(Shortcut.PreviousKeyframe to listOf(up)))).apply()
+            DeskShortcuts.reload()
+            assertEquals(Shortcut.PreviousKeyframe, DeskShortcuts.find(up))
+            assertEquals(emptyList<MenuKey>(), DeskShortcuts.keys(Shortcut.SkipBack))
+            assertEquals(Shortcut.SkipForward.defaults, DeskShortcuts.keys(Shortcut.SkipForward))
+            DeskShortcuts.reset(Shortcut.SkipBack)
+            assertEquals(Shortcut.SkipBack, DeskShortcuts.find(up))
+        } finally { DeskShortcuts.resetAll() }
+    }
+
     @Test fun onlyKeysThatCanFireAreCaptured() {
         assertTrue(DeskKeys.bindable(mac = true, windows = false, ctrl = false, meta = true, alt = true))
         assertFalse(DeskKeys.bindable(mac = true, windows = false, ctrl = true, meta = false, alt = false))
@@ -194,6 +210,28 @@ class DeskShortcutsTest {
             DeskJump.next(state)
             assertTrue(state.atEnd)
             assertEquals(state.scene.lastFrame + 1, state.playheadFrame)
+        } finally { s.close() }
+    }
+
+    @Test fun upAndDownStopAtTheChosenClipsEdgesWhileHomeAndEndGoAllTheWay() {
+        data("edges")
+        val app = DeskAppState()
+        val id = app.store.create(Scene.parse("""<scene width="640" height="360" fps="30" totalTime="3999"><shape id="7" startTime="1000" endTime="1999" fillType="color" s=".rect"><property name="size" type="vec2" value="20,20"/></shape></scene>"""))
+        val state = runBlocking { app.openNow(id)!! }
+        val s = Session(app, state)
+        try {
+            state.selectedId = 7
+            state.frame = 45
+            assertTrue(s.press(java.awt.event.KeyEvent.VK_DOWN))
+            assertEquals(state.scene.frameAt(1999), state.frame)
+            assertTrue(s.press(java.awt.event.KeyEvent.VK_UP))
+            assertEquals(state.scene.frameAt(1000), state.frame)
+            assertTrue(s.press(java.awt.event.KeyEvent.VK_UP))
+            assertEquals(state.scene.frameAt(1000), state.frame)
+            assertTrue(s.press(java.awt.event.KeyEvent.VK_HOME))
+            assertEquals(0, state.frame)
+            assertTrue(s.press(java.awt.event.KeyEvent.VK_END))
+            assertEquals(state.scene.lastFrame, state.frame)
         } finally { s.close() }
     }
 
@@ -262,6 +300,28 @@ class DeskShortcutsTest {
             assertEquals(before, s.state.scene.layers.size)
             assertTrue(s.press(VK_K, command))
             assertEquals(before + 1, s.state.scene.layers.size)
+        } finally { s.close() }
+    }
+
+    @Test fun qAndWTrimTheClipToThePlayheadAndExtendItFromOutside() {
+        val s = session("trim")
+        try {
+            val id = s.state.scene.layers.last().id
+            s.state.selectedId = id
+            val layer = s.state.scene.layer(id)!!
+            val start = s.state.scene.frameAt(layer.startTime)
+            val end = s.state.scene.frameAt(layer.endTime)
+            s.state.frame = start + 10
+            assertTrue(s.press(VK_Q))
+            assertEquals(start + 10, s.state.scene.frameAt(s.state.scene.layer(id)!!.startTime))
+            s.state.frame = end - 10
+            assertTrue(s.press(VK_W))
+            assertEquals(end - 10, s.state.scene.frameAt(s.state.scene.layer(id)!!.endTime))
+            s.state.frame = end + 5
+            assertTrue(s.press(VK_W))
+            assertTrue(s.state.scene.frameAt(s.state.scene.layer(id)!!.endTime) >= end + 5)
+            s.state.selectedId = null
+            assertFalse(s.press(VK_Q))
         } finally { s.close() }
     }
 

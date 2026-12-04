@@ -21,6 +21,7 @@ internal class OfflineMix(
     private val sources = HashMap<Long, OfflineSource>()
     val unreadable: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
     private val voices = HashMap<Long, Voice>()
+    private val heard = HashMap<Long, Double>()
     private val rack = FxRack(rate, makeFx)
     private val lead = limiter.latency.coerceIn(0, BLOCK)
     private val block = FloatArray(BLOCK * 2)
@@ -85,16 +86,17 @@ internal class OfflineMix(
                 val count = span.to - span.from
                 val pos0 = span.pos * rate / 1000.0
                 val step = span.step * rate / 1000.0
-                voice.begin(pos0, step, count)
+                voice.begin(pos0, step, count, if (clip.keepPitch) dt * rate / 1000.0 else 0.0)
                 if (voice.jump) { source.window(voice.ghostBase, voice.ghostSize, voice.ghostWindow()); voice.ghostOk = true }
                 source.window(voice.base, voice.size, voice.win)
                 voice.render(dst, span.from, count, pos0, step, span.g0, span.g1, quality, span.clipMs0, dt, span.lengthMs)
                 rendered = true
             }
+            if (rendered) heard[clip.id] = t0 + frames * dt
             rack.finish(clip, block, frames, rendered)
         }
         rack.sweep()
-        for (clip in clips) if (t0 > clip.endMs + 300) sources.remove(clip.id)?.close()
+        for (clip in clips) if (t0 > minOf(clip.endMs.toDouble(), heard[clip.id] ?: Double.MAX_VALUE) + 300) sources.remove(clip.id)?.close()
     }
 
     private fun source(clip: AudioClip) = sources.getOrPut(clip.id) {

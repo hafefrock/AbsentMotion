@@ -44,6 +44,7 @@ enum class Container(val label: String, val ext: String, val mime: String) {
 enum class AudioCodec(val label: String, val mime: String) {
     Aac("AAC", "audio/mp4a-latm"),
     Opus("Opus", "audio/opus"),
+    Pcm("PCM", "audio/raw"),
 }
 
 data class AudioSettings(
@@ -75,7 +76,8 @@ fun videoCodecsFor(container: Container): List<Codec> = when (container) {
 }
 
 fun audioCodecsFor(container: Container): List<AudioCodec> = when (container) {
-    Container.Mp4, Container.Mov -> listOf(AudioCodec.Aac)
+    Container.Mp4 -> listOf(AudioCodec.Aac)
+    Container.Mov -> listOf(AudioCodec.Pcm, AudioCodec.Aac)
     Container.WebM -> listOf(AudioCodec.Opus)
     Container.Mkv -> listOf(AudioCodec.Aac, AudioCodec.Opus)
 }
@@ -254,9 +256,8 @@ fun estimateBytes(kind: ExportKind, scene: Scene, s: ExportSettings, hasAudio: B
     val frames = frameCount(scene, s.fps)
     return when (kind) {
         ExportKind.Video -> exportSize(scene, s.shortSide, true).let {
-            val video = videoBitrate(it.first, it.second, s, bitrates)
-            (video.toDouble() + if (hasAudio) s.audio.bitrateKbps * 1000 else 0) / 8 * seconds
-        }.toLong()
+            (videoBitrate(it.first, it.second, s, bitrates) / 8.0 * seconds).toLong() + audioTrackBytes(scene, s, hasAudio)
+        }
         ExportKind.Gif -> exportSize(scene, s.shortSide, false).let { it.first.toLong() * it.second * frames * GifBytesPerPixel }.toLong()
         ExportKind.Sequence -> exportSize(scene, s.shortSide, false).let {
             (it.first.toLong() * it.second * frames * s.image.bytesPerPixel)

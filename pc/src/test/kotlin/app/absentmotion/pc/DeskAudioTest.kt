@@ -77,12 +77,11 @@ class DeskAudioTest {
 
     @Test fun decoderMatchesFfmpeg() {
         val (pcm, _) = decodeAll(a)
-        val ffamp = app.absentmotion.media.MediaEngine.ffamp
-        val apple = ffamp && app.absentmotion.desk.DeskOs.mac
+        val apple = app.absentmotion.desk.DeskOs.mac
         val ref = floats(*(if (apple) arrayOf("-c:a", "aac_at") else emptyArray()), "-i", a.path, "-ac", "2")
         assertEquals(ref.size, pcm.size)
         val worst = ref.indices.maxOf { abs(pcm[it] - toShort(ref[it])) }
-        assertTrue("AAC differs by $worst", worst <= if (apple) 1 else if (ffamp) 66 else 0)
+        assertTrue("AAC differs by $worst", worst <= if (apple) 1 else 66)
         val (mono, _) = decodeAll(b)
         val refMono = floats("-i", b.path)
         assertEquals(refMono.size * 2, mono.size)
@@ -95,9 +94,10 @@ class DeskAudioTest {
         assertEquals(0, lag)
         val (down, _) = decodeAll(surround)
         val stereo = floats("-i", surround.path, "-ac", "2")
+        val peak = (1 + 2 * kotlin.math.sqrt(0.5)).toFloat()
         for (f in 0 until stereo.size / 2 step 97) {
-            assertEquals((stereo[2 * f] * 32767f).toInt().toDouble(), down[2 * f].toDouble(), 1.0)
-            assertEquals((stereo[2 * f + 1] * 32767f).toInt().toDouble(), down[2 * f + 1].toDouble(), 1.0)
+            assertEquals((stereo[2 * f] / peak * 32767f).toInt().toDouble(), down[2 * f].toDouble(), 1.0)
+            assertEquals((stereo[2 * f + 1] / peak * 32767f).toInt().toDouble(), down[2 * f + 1].toDouble(), 1.0)
         }
     }
 

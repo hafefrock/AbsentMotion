@@ -1,5 +1,8 @@
 package app.absentmotion.ui.editor.panels
 
+import app.absentmotion.ui.adaptive.deskLayout
+import app.absentmotion.ui.tutorial.tutorialTarget
+
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import app.absentmotion.ui.theme.pressShape
 import app.absentmotion.ui.editor.deskSp
@@ -10,7 +13,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -116,16 +121,16 @@ internal fun EasingPanel(state: EditorState, modifier: Modifier = Modifier) {
             disableOvershoot = overshoot
             lockOvershoot = !overshoot
         }, Modifier.weight(168f).fillMaxHeight())
-        Graph(state, easing, overshoot, Modifier.weight(575f).fillMaxHeight())
+        Graph(state, easing, overshoot, Modifier.weight(575f).fillMaxHeight().tutorialTarget("easing_graph".takeIf { deskLayout }))
         Presets(state, easing, family, Modifier.weight(169f).fillMaxHeight())
         Families(state, family, Modifier.weight(168f).fillMaxHeight())
     }
 }
 
 @Composable
-private fun ColumnScope.Cell(enabled: Boolean = true, onClick: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
+private fun ColumnScope.Cell(enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
     Box(
-        Modifier.weight(1f).fillMaxWidth().then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+        modifier.weight(1f).fillMaxWidth().then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         Alignment.Center, content = content,
     )
 }
@@ -134,7 +139,7 @@ private fun ColumnScope.Cell(enabled: Boolean = true, onClick: () -> Unit = {}, 
 private fun LeftColumn(state: EditorState, easing: Easing, basic: Boolean, overshoot: Boolean, toggleOvershoot: () -> Unit, modifier: Modifier) {
     var menu by remember { mutableStateOf(false) }
     Column(modifier) {
-        Cell(onClick = { state.easingOpen = false }) { PanelIcon(PanelIcons.Back, Am.OnDark, size = 26.dp, description = stringResource(R.string.topbar_back)); HoldName(stringResource(R.string.topbar_back)) }
+        Cell(modifier = Modifier.tutorialTarget("back".takeIf { deskLayout }), onClick = { state.easingOpen = false }) { PanelIcon(PanelIcons.Back, Am.OnDark, size = 26.dp, description = stringResource(R.string.topbar_back)); HoldName(stringResource(R.string.topbar_back)) }
         Cell(enabled = false) {}
         val reversed = easing.reversed()
         Cell(enabled = reversed != null, onClick = { reversed?.let { state.setEasing(it) } }) {
@@ -189,45 +194,32 @@ private fun Graph(state: EditorState, easing: Easing, overshoot: Boolean, modifi
     Box(modifier.background(GraphBg)) {
         Canvas(
             Modifier.fillMaxSize().clipToBounds().onSizeChanged { size = it }
+                .then(app.absentmotion.platform.dragPastEdge())
                 .pointerInput(Unit) {
-                    var grabbed = -1
-                    var start = Offset.Zero
-                    var position = Offset.Zero
-                    var damping = 1f
-                    var handleOvershoot = false
-                    detectDragGestures(
-                        onDragStart = { at ->
-                            val g = liveGeo
-                            grabbed = -1
-                            if (g != null) {
-                                val hs = liveEasing.handles()
-                                val reach = 24.dp.toPx()
-                                val nearest = hs.indices.minByOrNull { hypot(at.x - g.x(hs[it].x) * g.k, at.y - g.y(hs[it].y) * g.k) }
-                                if (nearest != null) {
-                                    val corner = Offset(g.x(hs[nearest].x) * g.k, g.y(hs[nearest].y) * g.k)
-                                    if ((corner - at).getDistance() <= reach) {
-                                        grabbed = nearest
-                                        start = at
-                                        position = Offset(hs[nearest].x, hs[nearest].y)
-                                        damping = hs[nearest].dampingFactor
-                                        handleOvershoot = liveOvershoot || hs[nearest].allowOvershoot
-                                    }
-                                }
-                            }
-                        },
-                        onDragEnd = { grabbed = -1; state.endGesture() },
-                        onDragCancel = { grabbed = -1; state.endGesture() },
-                    ) { change, _ ->
-                        val g = liveGeo ?: return@detectDragGestures
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val g = liveGeo ?: return@awaitEachGesture
                         val hs = liveEasing.handles()
-                        if (grabbed < 0 || grabbed >= hs.size) return@detectDragGestures
-                        change.consume()
-                        val delta = (change.position - start) * damping
-                        val u = (position.x + delta.x / (491f * g.k)).coerceIn(0f, 1f)
-                        val v = (position.y - delta.y / (g.s * g.k)).let {
-                            if (handleOvershoot) it.coerceIn(g.vMin, g.vMax) else it.coerceIn(0f, 1f)
+                        val grabbed = hs.indices.minByOrNull { hypot(down.position.x - g.x(hs[it].x) * g.k, down.position.y - g.y(hs[it].y) * g.k) }
+                            ?.takeIf { (Offset(g.x(hs[it].x) * g.k, g.y(hs[it].y) * g.k) - down.position).getDistance() <= 32.dp.toPx() }
+                            ?: return@awaitEachGesture
+                        down.consume()
+                        val position = Offset(hs[grabbed].x, hs[grabbed].y)
+                        val damping = hs[grabbed].dampingFactor
+                        val handleOvershoot = liveOvershoot || hs[grabbed].allowOvershoot
+                        drag(down.id) { change ->
+                            val now = liveGeo ?: return@drag
+                            val live = liveEasing.handles()
+                            if (grabbed >= live.size) return@drag
+                            change.consume()
+                            val delta = (change.position - down.position) * damping
+                            val u = (position.x + delta.x / (491f * now.k)).coerceIn(0f, 1f)
+                            val v = (position.y - delta.y / (now.s * now.k)).let {
+                                if (handleOvershoot) it.coerceIn(now.vMin, now.vMax) else it.coerceIn(0f, 1f)
+                            }
+                            state.setEasing(live[grabbed].moved(u, v), HANDLE_KEY)
                         }
-                        state.setEasing(hs[grabbed].moved(u, v), HANDLE_KEY)
+                        state.endGesture()
                     }
                 },
         ) {

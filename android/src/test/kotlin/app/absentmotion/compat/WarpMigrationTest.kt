@@ -163,6 +163,7 @@ class WarpMigrationTest {
         val d = migrate("stretchsegment")
         assertEquals(10f, d.number("span"), 1e-4f)
         assertNull(d.value("relative"))
+        assertEquals(1f, d.number("style"), 0f)
         val v = migrate("stretchsegment", "stretch" to "232.5", "offset" to "500")
         assertEquals(232.5f, v.number("span"), 1e-3f)
         assertEquals(500f, v.number("shift"), 1e-3f)
@@ -180,8 +181,9 @@ class WarpMigrationTest {
 
     @Test fun curlFillsInAlightsLooseDefaultRollAndSqueezesItsArcByStretch() {
         val d = migrate("curl")
-        assertEquals(3f, d.number("radius"), 1e-6f)
-        assertEquals(1.5f, d.number("stretch"), 1e-5f)
+        assertEquals(1f, d.number("radius"), 1e-6f)
+        assertEquals(1f, d.number("stretch"), 1e-5f)
+        assertEquals(1f, d.number("edgeStyle"), 1e-6f)
         val v = migrate("curl", "radius" to "13.25", "stretch" to "13.25")
         assertEquals(13.25f, v.number("radius"), 1e-6f)
         assertEquals(1f / 13.25f, v.number("stretch"), 1e-5f)

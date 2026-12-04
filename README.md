@@ -170,7 +170,7 @@ There are two builds: `foss`, which contains no Google libraries at all, and `co
 Not sure about your phone? The [phone checker](https://absentmotion.com/phone-checker.html) tells you
 which build to download.
 
-The desktop version runs on Macs with Apple silicon (`-macos-arm64.dmg`) or an Intel chip (`-macos-x64.dmg`) from macOS 11, on 64-bit Windows 10 and 11 with an Intel or AMD chip (`-windows-x64.msi`), and on Linux (`.deb`, AppImage and `.tar.gz`, `arm64` and `x86_64`) with glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later.
+The desktop version runs on Macs with Apple silicon (`-macos-arm64.dmg`) or an Intel chip (`-macos-x64.dmg`) from macOS 11, on 64-bit Windows 10 and 11 with an Intel or AMD chip (`-windows-x64-setup.exe`), and on Linux (`.deb`, AppImage and `.tar.gz`, `arm64` and `x86_64`) with glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later.
 
 ## Install on a Mac
 
@@ -189,7 +189,7 @@ After that it starts like any other app. Updates are offered inside the app: **S
 
 ## Install on Windows
 
-Download `AbsentMotion-*-windows-x64.msi` and open it. If your browser says the file isn't commonly downloaded, choose to
+Download `AbsentMotion-*-windows-x64-setup.exe` and open it. If your browser says the file isn't commonly downloaded, choose to
 keep it. It installs for your user only, without administrator rights, and adds AbsentMotion to the Start menu and the
 desktop. The installer is not signed, so Windows may say it protected your PC: click **More info**, then **Run anyway**. The first start after installing can take a little longer while Windows checks
 the new files. Remove it in **Settings** > **Apps**; your projects stay. Updates are offered inside the app: **Settings** > **Updates** > **Download update** > **Install and restart** saves your project, installs the new version for your user and opens it again.
@@ -289,6 +289,21 @@ of Skia, effects and texts), `android/` (the phone app, built with Gradle from t
 `cd pc && ./gradlew createDistributable`), and `macos/`, `windows/` and `linux/` for each desktop system. Skia is built from
 source. See [`docs/BUILD.md`](docs/BUILD.md).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+- **What is signed:** the Windows files built from this repository by its GitHub Actions workflow: the app launcher
+  `AbsentMotion.exe`, the engine `amdesktop.dll`, the updater `AbsentMotionSetup.exe` and the setup program
+  (`-windows-x64-setup.exe`). Files made by other projects that ship inside the app are not signed with this certificate:
+  the Java runtime's files are signed by JetBrains and Microsoft, and Skiko's `skiko-windows-x64.dll` (JetBrains) comes
+  unsigned from its project.
+- **Committers and reviewers:** the [repository](https://github.com/Comett1225/AbsentMotion) owner. Changes from anyone else
+  come as pull requests and are reviewed by the owner before they are merged.
+- **Approvers:** the repository owner approves every release signing request by hand.
+- **Privacy:** see the [privacy policy](PRIVACY.md) and the [code signing page](https://absentmotion.com/code-signing.html).
+
 ## Contributing and security
 
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request. To report a security problem, see
@@ -301,6 +316,12 @@ ideas, including the Particles effect planned for 4.4.
 
 Thanks to [Absent Motion Pro](https://github.com/duplexspy/AbsentMotion-pro) by duplexspy, a project based on AbsentMotion,
 for suggesting online font search.
+
+Thanks to [dexkaua](https://github.com/dexkaua/AbsentMotionteste/tree/codex/font-library-desktop) for the desktop font library
+work that informed the font import fixes.
+
+Thanks to platinumcm ([discord.gg/devizon](https://discord.gg/devizon)) for the preview cache and editing speed-ups they measured
+and shared, and for the ideas behind the sharp paused frame, the Smart Edge mask brush and the proxy storage limit.
 
 ## Licence
 

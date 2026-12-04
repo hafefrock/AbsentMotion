@@ -125,6 +125,7 @@ internal fun AddPopup(state: EditorState, modifier: Modifier = Modifier, library
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(42.dp).background(PopupBar), Alignment.Center) {
                     Text(stringResource(Tabs[selectedTab].label), color = Am.OnDark, fontSize = 15.sp, maxLines = 1)
+                    if (selectedTab == 1) MediaPickBar(state, library)
                 }
                 androidx.compose.runtime.CompositionLocalProvider(LocalSideLibrary provides true) {
                     Swap(selectedTab, Modifier.weight(1f).fillMaxWidth(), rise = 0.dp) { TabPage(selectedTab, state, library) }
@@ -165,6 +166,7 @@ internal fun AddPopup(state: EditorState, modifier: Modifier = Modifier, library
                         .graphicsLayer { alpha = endFade }
                         .background(Brush.horizontalGradient(if (rtl) listOf(TabShadow, Color.Transparent) else listOf(Color.Transparent, TabShadow))),
                 )
+                if (selectedTab == 1) MediaPickBar(state, library)
             }
             val body = Modifier.weight(1f).fillMaxWidth().background(Am.Panel).tutorialTarget(if (selectedTab == 1) "add_media" else if (selectedTab == 2) "add_audio" else null)
             Swap(selectedTab, body, rise = 0.dp) { TabPage(selectedTab, state, library) }
@@ -304,15 +306,13 @@ private fun TemplateCell(template: SavedTemplate, modifier: Modifier, onClick: (
 
 @Composable
 private fun QuickBar(state: EditorState, modifier: Modifier, close: Boolean = true) {
-    var captions by remember { mutableStateOf(false) }
     Column(modifier) {
         QuickItem(R.string.add_quick_freehand_brush, ChromeIcons.Freehand, height = 61.dp, iconTop = 7.dp, labelTop = 35.dp, onClick = { state.startFreehand() })
         QuickItem(R.string.add_quick_pen_tool, ChromeIcons.VectorDrawing, height = 61.dp, iconTop = 6.5.dp, labelTop = 35.dp, onClick = { state.startVectorDrawing() })
         QuickItem(R.string.add_quick_text, ChromeIcons.TextTool, height = 48.dp, iconTop = 4.dp, labelTop = 31.dp, target = "add_text", onClick = { state.addText() })
-        QuickItem(R.string.add_quick_captions, ChromeIcons.Captions, height = 48.dp, iconTop = 4.dp, labelTop = 31.dp, onClick = { captions = true })
+        QuickItem(R.string.add_quick_captions, ChromeIcons.Captions, height = 48.dp, iconTop = 4.dp, labelTop = 31.dp, onClick = { state.addOpen = false; state.captionsOpen = true })
         if (close) BarButton(ChromeIcons.CloseThick, stringResource(R.string.action_close), Modifier.fillMaxWidth().weight(1f)) { state.addOpen = false }
     }
-    if (captions) CaptionsSheet(state) { captions = false }
 }
 
 @Composable

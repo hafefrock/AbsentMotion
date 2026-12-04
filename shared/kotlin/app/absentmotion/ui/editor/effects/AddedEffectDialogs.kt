@@ -7,15 +7,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -39,6 +43,7 @@ import app.absentmotion.effects.AddedEffectStore
 import app.absentmotion.effects.EffectCatalog
 import app.absentmotion.effects.EffectDefinition
 import app.absentmotion.effects.readAddedEffectUri
+import app.absentmotion.effects.withPictures
 import app.absentmotion.engine.EngineThread
 import app.absentmotion.export.formatBytes
 import app.absentmotion.i18n.UiText
@@ -54,16 +59,16 @@ import app.absentmotion.library.CommunityItemUnavailable
 import app.absentmotion.library.CommunityKind
 import app.absentmotion.library.CommunityWriteException
 import app.absentmotion.library.ImportReport
+import app.absentmotion.library.runnable
 import app.absentmotion.library.ProjectStore
 import app.absentmotion.library.effectPacks
 import app.absentmotion.model.Scene
 import app.absentmotion.platform.ActivityResultContracts
-import app.absentmotion.platform.BitmapFactory
 import app.absentmotion.platform.Context
 import app.absentmotion.platform.MobileDataRefused
 import app.absentmotion.platform.Uri
-import app.absentmotion.platform.asImageBitmap
 import app.absentmotion.platform.rememberLauncherForActivityResult
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.absentmotion.ui.home.TrustedHttp
 import app.absentmotion.ui.home.UpdateSource
@@ -109,6 +114,9 @@ internal class AddedEffectImport(private val context: Context, private val getEn
         private set
     var busy by mutableStateOf(false)
         private set
+    var loading by mutableStateOf<PackLoading?>(null)
+        private set
+    private var loadingJob: kotlinx.coroutines.Job? = null
     var error by mutableStateOf<UiText?>(null)
         private set
     var removing by mutableStateOf<EffectDefinition?>(null)
@@ -125,25 +133,51 @@ internal class AddedEffectImport(private val context: Context, private val getEn
         present(withContext(Dispatchers.IO) { uris.mapNotNull { readAddedEffectUri(context, it, fromPicker = true) } })
     }
 
-    suspend fun pickCommunity(file: File, item: CommunityItem) {
-        val entries = withContext(Dispatchers.IO) {
-            runCatching {
-                file.inputStream().use { readAddedEffectEntries(item.file.substringAfterLast('/'), it, context.cacheDir) }
-            }.getOrElse { listOf(item.title.ifBlank { item.name } to Result.failure(it)) }
+    suspend fun pickCommunity(file: File, item: CommunityItem, only: Set<String>? = null) {
+        if (loading != null) return
+        val title = item.title.ifBlank { item.name }
+        loading = PackLoading(title, only?.size ?: item.contents.size, 0)
+        loadingJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        try {
+            val all = withContext(Dispatchers.IO) {
+                runCatching {
+                    file.inputStream().use { readAddedEffectEntries(item.file.substringAfterLast('/'), it, context.cacheDir, item.official) }
+                }.getOrElse { listOf(title to Result.failure(it)) }
+            }
+            val entries = item.runnable(if (only == null) all else all.filter { it.second.getOrNull()?.definition?.key in only })
+            val source = AddedEffectSource(item.name, item.sha256)
+            val rejected = entries.filter { it.second.isFailure }.map { it.first }
+            val wanted = entries.mapNotNullTo(hashSetOf()) { it.second.getOrNull()?.definition?.key }
+            val pictured = item.copy(contents = item.contents.filter { it.id in wanted })
+            loading = PackLoading(title, pictured.contents.size, 0)
+            val pictures = communityPictures(pictured) { done -> loading = PackLoading(title, pictured.contents.size, done) }
+            present(entries.map { (_, effect) -> effect.map { listOf(it.from(source)) } }, skipped(rejected), pictures)
+        } finally {
+            loading = null
+            loadingJob = null
         }
-        val source = AddedEffectSource(item.name, item.sha256)
-        val rejected = entries.filter { it.second.isFailure }.map { it.first }
-        present(entries.map { (_, effect) -> effect.map { listOf(it.from(source)) } }, skipped(rejected))
     }
 
-    suspend fun present(files: List<Result<List<AddedEffect>>>, problem: UiText? = null) = imports.withLock {
+    fun cancelLoading() {
+        loadingJob?.cancel()
+    }
+
+    private suspend fun communityPictures(item: CommunityItem, done: (Int) -> Unit = {}) = try {
+        runInterruptible(Dispatchers.IO) { CommunityClient(context.cacheDir).effectPictures(item, done) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyMap()
+    }
+
+    suspend fun present(files: List<Result<List<AddedEffect>>>, problem: UiText? = null, pictures: Map<String, Pair<ByteArray?, ByteArray?>> = emptyMap()) = imports.withLock {
         if (files.isEmpty()) return@withLock
         val effects = files.flatMap { it.getOrNull().orEmpty() }
         busy = true
         try {
             if (effects.isNotEmpty()) {
                 engine.awaitEffects()
-                previews = previews + preview(effects)
+                previews = previews + preview(effects, pictures.filterValues { it.first != null }.keys).withPictures(pictures)
             }
             if (files.any { it.isFailure }) error = problem ?: txt(R.string.added_effect_bad_file)
         } finally {
@@ -165,6 +199,11 @@ internal class AddedEffectImport(private val context: Context, private val getEn
         error = null
         try {
             if (installWorking(working)) {
+                for (preview in working) preview.effect.json.optJSONObject("source")?.let { source ->
+                    val pack = source.optString("pack")
+                    val sha = source.optString("sha256")
+                    if (pack.isNotEmpty() && sha.isNotEmpty()) app.absentmotion.library.PackUpdates.remember(context, pack, sha)
+                }
                 previews = emptyList()
                 val missing = projectPrompt as? ProjectEffectPrompt.Missing
                 if (missing != null) {
@@ -291,7 +330,7 @@ internal class AddedEffectImport(private val context: Context, private val getEn
             val source = AddedEffectSource(item.name, item.sha256)
             val entries = withContext(Dispatchers.IO) {
                 runCatching {
-                    file.inputStream().use { readAddedEffectEntries(item.file.substringAfterLast('/'), it, context.cacheDir) }
+                    file.inputStream().use { readAddedEffectEntries(item.file.substringAfterLast('/'), it, context.cacheDir, item.official) }
                 }.getOrElse {
                     return@withContext listOf(label to Result.failure<AddedEffect>(it))
                 }.map { (name, effect) -> name to effect.map { it.from(source) } }
@@ -301,8 +340,9 @@ internal class AddedEffectImport(private val context: Context, private val getEn
                 ask(ProjectEffectPrompt.Notice(listOf(packMessage(label, R.string.added_effect_community_unavailable))))
                 continue
             }
+            val pictures = communityPictures(item)
             while (true) {
-                val failures = saveEntries(entries)
+                val failures = saveEntries(entries, pictures)
                 if (failures.isEmpty()) break
                 val retry = failures.any { it.id == R.string.added_effect_save_failed }
                 val answer = ask(ProjectEffectPrompt.Notice(failures, retry = retry, canOpen = retry))
@@ -361,11 +401,11 @@ internal class AddedEffectImport(private val context: Context, private val getEn
         }
     }
 
-    private suspend fun saveEntries(entries: List<Pair<String, Result<AddedEffect>>>): List<UiText> = imports.withLock {
+    private suspend fun saveEntries(entries: List<Pair<String, Result<AddedEffect>>>, pictures: Map<String, Pair<ByteArray?, ByteArray?>> = emptyMap()): List<UiText> = imports.withLock {
         projectPrompt = ProjectEffectPrompt.Progress(txt(R.string.community_adding), cancellable = false)
         try {
             val candidates = entries.mapNotNull { (_, entry) -> entry.getOrNull()?.takeIf(::isNewer) }
-            val tested = preview(candidates)
+            val tested = preview(candidates, pictures.filterValues { it.first != null }.keys).withPictures(pictures)
             val broken = tested.filterNot { it.works }.map { it.effect.definition.name }.distinct()
             val rejected = entries.filter { it.second.isFailure }.map { it.first }.distinct()
             val working = tested.filter { it.works }.groupBy { it.effect.definition.id }
@@ -381,8 +421,8 @@ internal class AddedEffectImport(private val context: Context, private val getEn
         }
     }
 
-    private suspend fun preview(effects: List<AddedEffect>): List<AddedEffectPreview> = try {
-        engine.previewAddedEffects(context, effects)
+    private suspend fun preview(effects: List<AddedEffect>, pictured: Set<String> = emptySet()): List<AddedEffectPreview> = try {
+        engine.previewAddedEffects(context, effects, pictured)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -443,6 +483,7 @@ internal fun AddedEffectDialogs(importer: AddedEffectImport, showImport: Boolean
     val pick = pickFile ?: rememberAddedEffectPicker(importer)
     val previews = importer.previews
     val error = importer.error
+    val loading = importer.loading
     val showFiles = showImport || importer.projectPrompt is ProjectEffectPrompt.Missing
     if (showFiles && previews.isNotEmpty()) {
         val catalog by importer.engine.effects.collectAsState()
@@ -451,21 +492,38 @@ internal fun AddedEffectDialogs(importer: AddedEffectImport, showImport: Boolean
         val action = listOf(AddedEffectAction.Replace, AddedEffectAction.Update, AddedEffectAction.AddAgain)
             .firstOrNull { it in actions } ?: AddedEffectAction.Add
         val cancel = { if (!importer.busy) importer.dismissPreview() }
+        val categories = catalog.categories.toMap()
         AlertDialog(
             onDismissRequest = cancel,
-            title = { Text(stringResource(R.string.added_effect_question), color = Am.Navy) },
+            title = { Text(stringResource(addedEffectQuestion(previews.size)), color = Am.Navy) },
             text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
-                    previews.forEach { preview ->
-                        AddedEffectPreviewRow(preview, catalog.categories.toMap(), catalog.find(preview.effect.definition.id), actions.size > 1)
+                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(previews) { preview ->
+                        AddedEffectPreviewRow(preview, categories, catalog.find(preview.effect.definition.id), actions.size > 1)
                     }
-                    error?.let { Text(it.text(), color = Am.HomeMid) }
+                    error?.let { item { Text(it.text(), color = Am.HomeMid) } }
                 }
             },
             confirmButton = {
-                DialogPill(stringResource(action.label), enabled = working.isNotEmpty() && !importer.busy) { scope.launch { importer.install() } }
+                DialogPill(stringResource(action.label(previews.size)), enabled = working.isNotEmpty() && !importer.busy) { scope.launch { importer.install() } }
             },
             dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, enabled = !importer.busy, onClick = cancel) },
+            containerColor = Am.Card,
+        )
+    } else if (showFiles && loading != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(addedEffectQuestion(loading.count)), color = Am.Navy) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(loading.title + " · " + pluralStringResource(R.plurals.effects_count, loading.count, loading.count.toString()), color = Am.Navy)
+                    Text(stringResource(R.string.engine_loading_effects), color = Am.HomeMid)
+                    LinearProgressIndicator(progress = { if (loading.count > 0) loading.done.toFloat() / loading.count else 0f }, Modifier.fillMaxWidth(),
+                        color = Am.Accent, trackColor = Am.Navy.copy(alpha = 0.12f))
+                }
+            },
+            confirmButton = { DialogPill(stringResource(AddedEffectAction.Add.label(loading.count)), enabled = false) {} },
+            dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, onClick = importer::cancelLoading) },
             containerColor = Am.Card,
         )
     } else if (showFiles && error != null) {
@@ -495,8 +553,12 @@ internal fun AddedEffectDialogs(importer: AddedEffectImport, showImport: Boolean
     }
 }
 
-private val AddedEffectAction.label: Int get() = when (this) {
-    AddedEffectAction.Add -> R.string.added_effect_add
+internal data class PackLoading(val title: String, val count: Int, val done: Int)
+
+internal fun addedEffectQuestion(count: Int) = if (count > 1) R.string.added_effect_pack_question else R.string.added_effect_question
+
+private fun AddedEffectAction.label(count: Int): Int = when (this) {
+    AddedEffectAction.Add -> if (count > 1) R.string.added_effect_pack_add else R.string.added_effect_add
     AddedEffectAction.Update -> R.string.added_effect_update
     AddedEffectAction.AddAgain -> R.string.added_effect_again
     AddedEffectAction.Replace -> R.string.added_effect_replace
@@ -606,9 +668,9 @@ private fun AddedEffectPreviewRow(preview: AddedEffectPreview, categories: Map<S
     val otherAuthor = installedEffect?.addedAuthor?.trim()?.takeUnless { it.equals(preview.effect.definition.addedAuthor.trim(), ignoreCase = true) }
     val effect = preview.effect
     val definition = effect.definition
-    val picture = remember(preview.picture) { decodeAddedEffectPicture(preview.picture) }
+    val picture by produceState<ImageBitmap?>(null, preview.picture) { value = withContext(Dispatchers.Default) { app.absentmotion.ui.home.decodeCommunityThumb(preview.picture) } }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        picture?.let { Image(it, null, Modifier.size(92.dp), contentScale = ContentScale.Fit) }
+        if (preview.picture != null) androidx.compose.foundation.layout.Box(Modifier.size(92.dp)) { picture?.let { Image(it, null, Modifier.size(92.dp), contentScale = ContentScale.Fit) } }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(definition.name, color = Am.Navy)
             if (effect.author.isNotBlank()) Text(stringResource(R.string.added_effect_author, effect.author), color = Am.HomeMid)
@@ -630,8 +692,4 @@ private fun AddedEffectPreviewRow(preview: AddedEffectPreview, categories: Map<S
             }
         }
     }
-}
-
-internal fun decodeAddedEffectPicture(bytes: ByteArray?): ImageBitmap? = bytes?.let {
-    BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
 }

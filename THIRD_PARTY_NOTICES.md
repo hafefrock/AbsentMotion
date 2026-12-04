@@ -9,15 +9,15 @@ file the entry says "see upstream" instead of guessing.
 
 Full licence texts for the C and C++ libraries are in the appendix at the end of this file. The Apache License 2.0 text
 that applies to the Apache-2.0 components is in appendix A.21; the GPL-2.0 with Classpath Exception text for the Java runtime is in A.22, which also
-holds the GPL-2.0 terms for FFmpeg, x264 and x265 in the macOS app and for x264 and x265 in FFamp on Windows and Linux.
+holds the GPL-2.0 terms for x264 and x265 in FFamp on Windows and Linux.
 
 This list was written by hand on 2026-10-18 from the build files and the vendored sources. It is not generated. When a
 dependency is added, removed or upgraded, update this file in the same change.
 
 **Contents**
 
-1. Engine libraries (C and C++): Skia and the libraries it links, whisper.cpp and ggml, RNNoise, ncnn, glslang, the RIFE warp layer, LAME, FFmpeg (desktop apps only) with the codec libraries of the macOS build (x264, x265, libvpx, dav1d, Opus, SVT-AV1), FFamp with its codec libraries (when it is switched on; macOS app: Opus, LAME, mpg123, libvorbis, libogg, OpenAPV, libvpx, dav1d, SVT-AV1, Xvid; Windows and Linux apps: the same plus x264, x265, libde265, vo-aacenc and OpenCORE AMR, and on Linux libmpeg2, libjpeg-turbo and the libva headers; 64-bit Android apps: Xvid), the AppImage runtime (Linux AppImage only), and the video downloader add-on (CPython and yt-dlp, downloaded at run time)
-2. Machine learning models: OpenAI Whisper weights, RIFE and Real-ESRGAN weights and the AI background removal 2.0 model (all downloaded at run time), the built-in background removal model
+1. Engine libraries (C and C++): Skia and the libraries it links, whisper.cpp and ggml, RNNoise, ncnn, glslang, the RIFE warp layer, LAME, FFamp with its codec libraries (macOS app: Opus, LAME, mpg123, libvorbis, libogg, OpenAPV, libvpx, dav1d, SVT-AV1, Xvid; Windows and Linux apps: the same plus x264, x265, libde265, vo-aacenc and OpenCORE AMR, and on Linux libmpeg2, libjpeg-turbo and the libva headers; 64-bit Android apps: Xvid), the AppImage runtime (Linux AppImage only), and the video downloader add-on (CPython and yt-dlp, downloaded at run time)
+2. Machine learning models: OpenAI Whisper weights, RIFE and Real-ESRGAN weights, the AI background removal 2.0 model, the DeepFilterNet3 noise reduction weights and the MI-GAN and LaMa object removal weights (all downloaded at run time), the built-in background removal model
 3. Kotlin and Compose libraries, including those bundled in the desktop apps (OpenJDK, Compose Desktop, Skiko, kotlinx)
 4. Fonts, icons and effect thumbnails
 5. Appendix: licence texts
@@ -165,7 +165,8 @@ together with Skia.
 - Copyright: Copyright (c) 2017, Mozilla; Copyright (c) 2007-2017, Jean-Marc Valin; Copyright (c) 2005-2017,
   Xiph.Org Foundation; Copyright (c) 2003-2004, Mark Borgerding.
 - URL: https://gitlab.xiph.org/xiph/rnnoise
-- Used in: the engine library (the "Reduce Noise" audio action).
+- Used in: the engine library (the "Reduce Noise" audio action when its model is not downloaded, and the FFT of the
+  DeepFilterNet3 runner).
 
 ### ncnn
 
@@ -211,102 +212,6 @@ together with Skia.
 - Used in: MP3 audio export. LAME is built as its own shared library, `libmp3lame.so`, and loaded through a small
   separate library, `liblame_jni.so`, so it can be replaced with another build of LAME.
 
-### FFmpeg (desktop apps only)
-
-- Copyright: Copyright (c) 2000-2026 the FFmpeg developers.
-- URL: https://ffmpeg.org/
-- The Android app does not use FFmpeg.
-
-Windows:
-
-- Version: n9.0.2-45-g1e65c6cd5d-20261103, the BtbN FFmpeg-Builds `win64-gpl-shared-9.0` auto-build of 2026-11-03
-  (`ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip`, SHA-256 `8dcbbea210aa7f6bbd65bf8b81517b25bd5a22846da57ecf563b9b4807892ca7`),
-  unchanged, from https://github.com/BtbN/FFmpeg-Builds.
-- Licence: GNU General Public License, version 3 or later (the build uses `--enable-gpl --enable-version3` and no
-  `--enable-nonfree`). The GPLv3 text from the package ships next to the libraries as `ffmpeg-LICENSE.txt`.
-- Codec libraries in this build (as reported by the binaries): x264 core 165, x265 4.3, SVT-AV1 4.2, libvpx 1.17.0, dav1d,
-  libopus, libaom 3.15.2, LAME, libvorbis, rav1e, libvmaf, libplacebo, libxml2, fontconfig, FreeType, HarfBuzz, FriBidi,
-  lcms2, GMP, liblzma and zlib, all under licences compatible with GPL-3.0. BtbN's build scripts list the exact sources.
-- Used in: the Windows installer. `amdesktop.dll` links the shared `avformat`, `avcodec`, `avutil`, `swresample` and
-  `swscale` DLLs for video decoding (D3D11 hardware decoding when available), and `ffmpeg.exe` and `ffprobe.exe` run export,
-  the Tools tab and media probing. The DLLs sit unchanged in the app folder, so they can be replaced with another build.
-  When FFamp is switched on (below), FFmpeg still opens the files FFamp cannot read, and it still runs the camera.
-- Source: `Source-FFmpeg-<version>-windows-linux-part1.tar` and `-part2.tar`, attached to every release that ships the
-  desktop apps, hold the FFmpeg source of this build (commit `1e65c6cd5d3d2d12cbb374460dbf08bedf54772a`), BtbN's build scripts (commit
-  `5ece62897c650b863c1ddda7b6964845344aef2d`) and the source archive of every library those scripts build.
-
-Linux (x86_64 and arm64):
-
-- Version: n9.0.2-47-gb204e94e90-20261104, the BtbN FFmpeg-Builds `linux64-gpl-shared-9.0` and `linuxarm64-gpl-shared-9.0`
-  auto-builds of 2026-11-04 (release `autobuild-2026-11-04-12-51`: `ffmpeg-n9.0.2-47-gb204e94e90-linux64-gpl-shared-9.0.tar.xz`,
-  SHA-256 `04c177a65ad62ef84c512e90ac66dcc278bdf6da114d50a8a77de793fb3f5434`, and
-  `ffmpeg-n9.0.2-47-gb204e94e90-linuxarm64-gpl-shared-9.0.tar.xz`, SHA-256
-  `57ad908a337b5ebdf3f293c267a4e5c3e62042c553c56acec0dded442338726e`; both match BtbN's `checksums.sha256`), from
-  https://github.com/BtbN/FFmpeg-Builds. The only change is the run path: `linux/build.sh` sets it to `$ORIGIN` with
-  `patchelf`, so the programs and libraries find each other in one folder.
-- Licence: GNU General Public License, version 3 or later (the build uses `--enable-gpl --enable-version3` and no
-  `--enable-nonfree`). The GPLv3 text from the package ships next to the libraries as `ffmpeg-LICENSE.txt`.
-- Codec libraries in this build (from its configure line): x264, x265, SVT-AV1, libaom, rav1e, dav1d, libvpx, Opus,
-  Vorbis, LAME, Theora, OpenH264, Kvazaar, VVenC, libvmaf, libplacebo, libass, FreeType, HarfBuzz, FriBidi, fontconfig,
-  libxml2, lcms2, GMP, OpenSSL, liblzma, zlib and others, linked statically into the libraries, all under licences compatible
-  with GPL-3.0. BtbN's build scripts list the exact sources.
-- Used in: the Linux packages (`.deb` and AppImage). `libamdesktop.so` links the shared `avformat`, `avcodec`, `avutil` and
-  `swscale` libraries (and `swresample` through them) for video decoding (VA-API when available), and `ffmpeg` and `ffprobe`
-  run export, the Tools tab and media probing. They sit in the app's `lib/app/resources` folder
-  (`/opt/absentmotion/lib/app/resources` for the `.deb`), so they can be replaced with another build. When FFamp is
-  switched on (below), FFmpeg still opens the files FFamp cannot read, and it still runs the camera.
-- Source: the same `Source-FFmpeg-<version>-windows-linux-part1.tar` and `-part2.tar` hold the FFmpeg source of this build (commit
-  `b204e94e90fca64045e9ca7dd44c65678c7eb29e`) next to BtbN's build scripts and library sources.
-
-macOS (Apple silicon and Intel):
-
-- Version: 9.0.2, built for arm64 and x86_64 (minimum macOS 11) from the unchanged release source
-  https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz (SHA-256 `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`,
-  signed with the FFmpeg release signing key).
-- Configure options: `--enable-shared --disable-static --install-name-dir=@rpath --disable-doc --disable-debug
-  --disable-ffplay --disable-sdl2 --disable-xlib --disable-libxcb --disable-sndio --enable-videotoolbox --enable-audiotoolbox
-  --enable-avfoundation --enable-gpl --enable-libmp3lame --enable-libx264 --enable-libx265 --enable-libvpx --enable-libdav1d
-  --enable-libopus --enable-libsvtav1` (plus `--pkg-config-flags=--static` and the compiler and path options; the Intel
-  build assembles FFmpeg's x86 code with NASM). No `--enable-version3` or `--enable-nonfree`.
-- Licence: GNU General Public License, version 2 or later (`--enable-gpl`, which x264 and x265 need; AbsentMotion 5.0 and
-  later uses it under version 3, see `LICENSE`). FFmpeg's `COPYING.GPLv2` ships next to the libraries as
-  `ffmpeg-LICENSE.txt`; the same terms are in appendix A.22 (the Classpath Exception there applies only to OpenJDK). LAME
-  (above) and the codec libraries named below are linked statically into `libavcodec`.
-- Used in: the macOS app, where it is the standard media reader. `libamdesktop.dylib` links the shared `avformat`,
-  `avcodec`, `avutil` and `swscale` libraries for video decoding (VideoToolbox when available), and `ffmpeg` and `ffprobe`
-  run export, the Tools tab, the camera and media probing. They sit in `AbsentMotion.app/Contents/app/resources`, so they
-  can be replaced with another build. When FFamp is switched on (below), FFmpeg still opens the files FFamp cannot read.
-- Source: `Source-FFmpeg-<version>-macos.tar`, attached to every release that ships the macOS apps, holds the
-  unchanged source archives of FFmpeg, LAME and the codec libraries below and the scripts that built them.
-
-The codec libraries in the macOS FFmpeg are built for arm64 and x86_64 (minimum macOS 11) as static libraries from
-unchanged sources: x264 and x265 below, and the libvpx, Opus and SVT-AV1 versions listed under FFamp. Its dav1d is the same
-1.5.4, from `dav1d-1.5.4.tar.xz` at https://downloads.videolan.org/pub/videolan/dav1d/1.5.4/ (SHA-256
-`686616b7c69eb88d44459391ab25cac13b6647a3b288835c5784e71c1514a5c5`, signed with the VideoLAN release signing key). In this
-FFmpeg, libvpx makes VP9 exports (`libvpx-vp9`) and VP8, dav1d decodes AV1, Opus makes Opus audio and SVT-AV1 makes AV1
-exports.
-
-#### x264
-
-- Version: r3222, commit `b35605ace3ddf7c1a5d67a2eb553f034aef41d55` (head of the `stable` branch; x264 publishes no
-  release archives), from https://code.videolan.org/videolan/x264.git.
-- Licence: GNU General Public License, version 2 or later (text in appendix A.22, without the Classpath Exception).
-- Copyright: Copyright (C) 2003-2025 x264 project.
-- URL: https://www.videolan.org/developers/x264.html
-- Used in: H.264 software encoding (`libx264`) in the macOS FFmpeg, for sizes above VideoToolbox's 4096 px and when
-  VideoToolbox fails.
-
-#### x265
-
-- Version: 4.3, `x265_4.3.tar.gz` from https://github.com/Multicorewareinc/x265/releases (SHA-256
-  `83c53e4c8bbb8f1e33ed59e10a7d621d1d7801ca853910c3eb41f038b8ffb121`), 8-bit build.
-- Licence: GNU General Public License, version 2 or later (text in appendix A.22, without the Classpath Exception). x265
-  is also offered under a commercial licence; AbsentMotion uses it under the GPL.
-- Copyright: Copyright (C) 2013-2020 MulticoreWare, Inc.
-- URL: https://github.com/Multicorewareinc/x265
-- Used in: HEVC software encoding (`libx265`) in the macOS FFmpeg, for sizes above VideoToolbox's 4096 px and when
-  VideoToolbox fails.
-
 ### FFamp (desktop apps and 64-bit Android apps)
 
 - Version: the commit of the `third_party/FFamp` submodule this release was built from.
@@ -318,18 +223,15 @@ exports.
   or later; `third_party/FFamp/docs/NOTICE.md` lists each of those files with the FFmpeg files and copyright holders it
   comes from.
 - Copyright: Copyright (c) 2026 the AbsentMotion project.
-- Used in: the macOS app (Apple silicon and Intel), when Settings > Playback > Media engine is set to FFamp
-  (experimental; off by default). From the next start the app then reads, plays, exports and converts media through it:
-  its own readers and writers for MP4, MOV, Matroska, WebM, Ogg, WAV and transport streams on top of the system's
-  VideoToolbox, AudioToolbox and AVFoundation. A file FFamp cannot open or describe goes to FFmpeg (above) instead. It is
-  linked statically into `libamdesktop.dylib`.
-- Used on Windows and Linux: the same setting, off by default, with the same fallback to FFmpeg. There its readers and
-  writers run on top of Media Foundation, the Windows Imaging Component and Direct3D 11 on Windows (system libraries,
-  loaded at run time; a Windows edition without Media Foundation uses the software libraries below) and of VA-API on Linux
-  (the system's libva and libva-drm are opened at run time when they are installed; nothing is linked). It is linked
-  statically into `amdesktop.dll` and `libamdesktop.so`.
-- Used on Android: the 64-bit apps (not the 32-bit Compatible APK) offer it as the experimental media reader, off by default
-  (Settings > Playback > Media engine). It then opens and reads media files and decodes Windows Media, DivX and Xvid video and
+- Used in: the macOS app (Apple silicon and Intel), which reads, plays, exports and converts media through it: its own
+  readers and writers for MP4, MOV, Matroska, WebM, Ogg, WAV and transport streams on top of the system's VideoToolbox,
+  AudioToolbox and AVFoundation. It is linked statically into `libamdesktop.dylib`.
+- Used on Windows and Linux: the same. There its readers and writers run on top of Media Foundation, the Windows Imaging
+  Component and Direct3D 11 on Windows (system libraries, loaded at run time; a Windows edition without Media Foundation
+  uses the software libraries below) and of VA-API on Linux (the system's libva and libva-drm are opened at run time when
+  they are installed; nothing is linked). It is linked statically into `amdesktop.dll` and `libamdesktop.so`.
+- Used on Android: the 64-bit apps (not the 32-bit Compatible APK) read media with it unless Settings > Playback > Media
+  engine is set to Standard. It opens and reads media files and decodes Windows Media, DivX and Xvid video and
   Windows Media Audio on top of the system's MediaCodec. It is linked statically into `libamffamp.so`.
 
 The codec libraries below are linked statically into FFamp. `third_party/FFamp/third_party/build_mac.sh` builds them for
@@ -431,7 +333,7 @@ the app.
 
 #### x264 and x265 (FFamp build, Windows and Linux)
 
-- Version: x264 commit `b35605ace3ddf7c1a5d67a2eb553f034aef41d55` (the same as above), archive
+- Version: x264 commit `b35605ace3ddf7c1a5d67a2eb553f034aef41d55`, archive
   `x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2` from https://code.videolan.org/videolan/x264 (SHA-256
   `6eeb82934e69fd51e043bd8c5b0d152839638d1ce7aa4eea65a3fedcf83ff224`); x265 4.2, `x265_4.2.tar.gz` from
   https://download.videolan.org/pub/videolan/x265/ (SHA-256 `40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210`).
@@ -639,6 +541,49 @@ can remove the add-on.
   labels: none of its weights or code are in AbsentMotion. Its card states training on DIS-TR; no DIS images were
   used.
 
+### Reduce Noise model (DeepFilterNet3)
+
+- Version: the DeepFilterNet3 checkpoint `models/DeepFilterNet3.zip` (`checkpoints/model_120.ckpt.best`) of
+  https://github.com/Rikorose/DeepFilterNet at commit `7b14b895fe7fc42cab72b4a4c1e49c982bd6404b`. For AbsentMotion its
+  weights were converted to the file `deepfilternet3.amdf` (4,297,222 bytes, SHA-256
+  `ed99240a1f8c60b13c6419f56762fbc86c2925dd6df98ad653553b3c316b7aa5`): batch normalisation folded into scale and bias,
+  large tensors stored as 16-bit floats. The file is published as an asset of this repository's `ai-models-6` release.
+  It is run by AbsentMotion's own code in `shared/cpp/deepfilter/`, which follows the DeepFilterNet3 network and the
+  feature and STFT code of libDF; no DeepFilterNet code is included.
+- Licence: MIT or Apache-2.0, at your option; AbsentMotion uses it under MIT (text in appendix A.34).
+- Copyright: Copyright (c) 2021 Hendrik Schröter.
+- URL: https://github.com/Rikorose/DeepFilterNet
+- Used in: Reduce Noise. The model is **not** part of the app: it is downloaded the first time Reduce Noise runs, after
+  the app has shown its size, checked against its SHA-256, and removable in Settings. Without it the app uses RNNoise.
+
+### Remove Object models (MI-GAN and LaMa)
+
+- Version: Light is the MI-GAN `migan_512_places2.pt` checkpoint (SHA-256
+  `1d6087eee0aac8923ad2606be5d8caeb4824d3e4de331995e420c74e124a466a`) of https://github.com/Picsart-AI-Research/MI-GAN at
+  commit `2b793c5ece43f4253e32d4afc257120a5deed6f5`, converted to ncnn (fp16) as `migan-512.param` and `migan-512.bin`.
+  Strong is the LaMa `big-lama` generator from `big-lama.zip` (SHA-256
+  `f1b358ca24093b93a106183b98a3dea6e8ed09f3b43ea7251eb2c81e7b4575f6`, linked from https://github.com/advimman/lama at
+  commit `786f5936b27fb3dacd2b1ad799e4de968ea697e7`), converted to ncnn (fp16) as `big-lama.param` and `big-lama.bin`; for
+  the conversion its Fourier transforms were rewritten as matrix products and its discriminator was left out. Both are
+  published as assets of this repository's `ai-models-7` release.
+- Licence: MI-GAN code and weights MIT (`LICENSE` and `LICENSE-WEIGHTS`, text in appendix A.35); LaMa code and weights
+  Apache-2.0 (text in appendix A.21).
+- Copyright: Copyright (c) 2024 Picsart AI Research (PAIR) (MI-GAN); Copyright 2021 Samsung Research (LaMa).
+- URL: https://github.com/Picsart-AI-Research/MI-GAN and https://github.com/advimman/lama
+- Used in: Remove Object (Light and Strong). The models are **not** part of the app: each is downloaded the first time it
+  is used, after the app has shown its size, checked against its SHA-256, and removable in Settings.
+
+### Face detection model (built in)
+
+- Version: `shared/assets/faces/face_detection_yunet_2023mar.onnx` (232,589 bytes, SHA-256
+  `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`), the YuNet face detector of the OpenCV Zoo, unchanged,
+  from https://github.com/opencv/opencv_zoo/tree/eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4/models/face_detection_yunet. It is
+  run by AbsentMotion's own code in `shared/cpp/faces/`; no OpenCV code is included.
+- Licence: MIT (text in appendix A.33).
+- Copyright: Copyright (c) 2020 Shiqi Yu.
+- URL: https://github.com/opencv/opencv_zoo (model trained with https://github.com/ShiqiYu/libfacedetection.train)
+- Used in: the Face Tracking effect. It runs on the device and nothing is downloaded.
+
 ---
 
 ## 3. Kotlin and Compose libraries
@@ -683,6 +628,14 @@ inspected for a `META-INF/NOTICE` file.
 - URL: https://github.com/zxing/zxing
 - Used in: reading QR codes from pictures on Android and desktop.
 
+### Brotli decoder
+
+- Version: 0.1.2 (`org.brotli:dec`, Google's Java decoder).
+- Licence: MIT (text in appendix A.36).
+- Copyright: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+- URL: https://github.com/google/brotli
+- Used in: opening WOFF2 fonts that a user imports, on Android and desktop.
+
 ### kotlinx.coroutines
 
 - Version: 1.9.0 (`kotlinx-coroutines-core` and `kotlinx-coroutines-android`, declared by the app at the version Compose resolves).
@@ -720,7 +673,7 @@ inspected for a `META-INF/NOTICE` file.
 The desktop apps (`pc/`) bundle the Java runtime and the jars below in the app folder (`AbsentMotion.app/Contents/app` on
 macOS, the install folder's `app` folder on Windows, `lib/app` on Linux). Versions are the ones the macOS arm64 build of 2026-11-04 resolved
 (`./gradlew -p pc dependencies --configuration runtimeClasspath` and the jars in the built app); the Intel Mac, Windows
-and Linux builds use the same versions with their own Skiko native jar. Skia and FFmpeg are listed in section 1.
+and Linux builds use the same versions with their own Skiko native jar. Skia and FFamp are listed in section 1.
 
 #### Java runtime (OpenJDK 21)
 
@@ -772,6 +725,8 @@ Third-party parts of the runtime, with the file in the `legal` folder that holds
 
 - JetBrains annotations 23.0.0 (`org.jetbrains:annotations`) and JSpecify 1.0.0 (`org.jspecify:jspecify`): Apache-2.0
   (appendix A.21); copyright see upstream. URL: https://github.com/JetBrains/java-annotations and https://jspecify.dev/
+- Brotli decoder 0.1.2 (`org.brotli:dec`): MIT (appendix A.36); copyright the Brotli Authors. URL: https://github.com/google/brotli
+  Used for opening WOFF2 fonts.
 - org.json 20250517 (`org.json:json`): Public Domain, as its Maven POM states. Copyright: see upstream. URL: https://github.com/stleary/JSON-java
   Used for reading and writing JSON.
 - kXML 2 2.3.0 (`net.sf.kxml:kxml2`): a BSD-style licence for the kXML2 classes and Public Domain for the XmlPull API, as its
@@ -803,7 +758,9 @@ Third-party parts of the runtime, with the file in the `legal` folder that holds
 ### Test-only dependencies (not distributed)
 
 JUnit 4.13.2 (Eclipse Public License 1.0) is used by the unit tests only and is not part of any build output. In the
-Android build kXML 2 2.3.0 and org.json 20240303 are also test-only; the desktop apps bundle them (see above).
+Android build kXML 2 2.3.0 and org.json 20240303 are also test-only; the desktop apps bundle them (see above). The tests also read
+`testdata/fonts`, which is not part of any build: WOFF2 copies of the built-in Orbitron and Bebas Neue fonts (the same font data
+in another file format, under the SIL Open Font License 1.1) and a test font made by `tools/axis_test_font.py`.
 
 ### Adobe Animate file format references (no code included)
 
@@ -917,9 +874,12 @@ The effect thumbnails (`shared/assets/effects/thumb/*.webp`, 192 x 192 pixels) a
 under CC0 1.0, a public domain dedication (https://creativecommons.org/publicdomain/zero/1.0/), so no credit is required;
 they are listed for the record. The licence of each was checked on 2026-10-19 on the file's Commons page and in its
 metadata (`License`: `cc0`, `Credit`: own work); the script checks it again whenever it downloads a photograph. Only the
-small thumbnails ship; the photographs are not in the repository or the app. Which effect uses which photograph, the crop
-and the effect settings are in `tools/effect_showcase.json`. The green and black backgrounds of the Chroma Key and Luma
-Key thumbnails are drawn by the script.
+small thumbnails and one photograph ship: `shared/assets/effects/sample.webp` (512 x 512 pixels), a crop of "Ara ararauna
+portrait Rhodes" made by `tools/effect_thumbs.py --sample`, on which the app previews added and downloaded effects. The
+other photographs are not in the repository or the app. Which effect uses which photograph, the crop and the effect
+settings are in `tools/effect_showcase.json`. The green and black backgrounds of the Chroma Key and Luma Key thumbnails
+are drawn by the script. The thumbnails of Community effects (in the AbsentMotion Community repository, not in this
+repository or the app) are rendered by `tools/community_thumbs.py` on five of the same photographs.
 
 The pictures of the help (`site/assets/img/*.webp`) are annotated screenshots of the app, made by `tools/help_shots.py`.
 They show four of the photographs below ("Ruby Mountain refected in Diablo Lake", "Sunset rolling waves", "Ara ararauna
@@ -943,6 +903,22 @@ two screenshots.
   https://commons.wikimedia.org/wiki/File:Ara_ararauna_portrait_Rhodes.jpg
 - "Fleabane With Black Background" by Tfbybyhf, own work, CC0 1.0,
   https://commons.wikimedia.org/wiki/File:Fleabane_With_Black_Background.jpg
+
+The thumbnails and large pictures (`*.hero.avif`) of Broken Glass, Stabilizer and Warm Glow are rendered by the same
+script from the three pictures below, also from Wikimedia Commons, under Creative Commons Attribution licences, so they
+are credited here. The licence of each was checked on 2026-12-03 on the file's Commons page and in its metadata; the
+script accepts a CC BY picture only when `tools/effect_showcase.json` records its credit. Each was cropped and scaled and
+the effect applied; the pictures themselves are not in the repository or the app.
+
+- "2021-10-10 Pepper" (Pepper&Carrot) by David Revoy, www.peppercarrot.com, CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), https://commons.wikimedia.org/wiki/File:2021-10-10_Pepper_by-David-Revoy.jpg;
+  cropped and scaled; effect applied (Broken Glass).
+- "Big.Buck.Bunny.-.Landscape", a still of the film "Big Buck Bunny", (c) copyright 2008, Blender Foundation,
+  www.bigbuckbunny.org (screenshot by Church of emacs), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/),
+  https://commons.wikimedia.org/wiki/File:Big.Buck.Bunny.-.Landscape.png; cropped and scaled; effect applied (Stabilizer).
+- "2023-11-22 Cozy" (Pepper&Carrot) by David Revoy, www.peppercarrot.com, CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), https://commons.wikimedia.org/wiki/File:2023-11-22_Cozy_by-David-Revoy.jpg;
+  cropped and scaled; effect applied (Warm Glow).
 
 ---
 
@@ -6399,4 +6375,113 @@ From `COPYING` of libva 2.22.0; the header files carry "Copyright (c) 2007-2009 
     ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
     TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
     SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+~~~~
+
+### A.33 YuNet face detection model (MIT)
+
+From `models/face_detection_yunet/LICENSE` of the OpenCV Zoo at commit `eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4`.
+
+~~~~text
+MIT License
+
+Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~
+
+### A.34 DeepFilterNet (MIT)
+
+From `LICENSE-MIT` of https://github.com/Rikorose/DeepFilterNet at commit `7b14b895fe7fc42cab72b4a4c1e49c982bd6404b`.
+
+~~~~text
+The MIT License (MIT)
+Copyright (c) 2021 Hendrik Schröter
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+~~~~
+
+### A.35 MI-GAN (MIT)
+
+From `LICENSE` and `LICENSE-WEIGHTS` (the same text) of https://github.com/Picsart-AI-Research/MI-GAN at commit
+`2b793c5ece43f4253e32d4afc257120a5deed6f5`.
+
+~~~~text
+MIT License
+
+Copyright (c) 2024 Picsart AI Research (PAIR)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~
+
+### A.36 Brotli (MIT)
+
+From `LICENSE` of https://github.com/google/brotli.
+
+~~~~text
+Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ~~~~

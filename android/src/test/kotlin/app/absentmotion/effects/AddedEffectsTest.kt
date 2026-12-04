@@ -6,6 +6,8 @@ import app.absentmotion.library.Importer
 import app.absentmotion.library.MediaAccess
 import app.absentmotion.library.ProjectStore
 import app.absentmotion.model.Scene
+import app.absentmotion.model.valueAt
+import app.absentmotion.model.withKeyframes
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,6 +15,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,6 +73,31 @@ class AddedEffectsTest {
         assertNull(read(effect().apply { remove("category") }).definition.category)
     }
 
+    @Test fun oldCategoriesMoveToAlightMotionsCategories() {
+        val stylize = read(effect(category = "stylize"))
+        assertEquals("drawing", stylize.definition.category)
+        assertEquals("drawing", stylize.json.getString("category"))
+        assertEquals("procedural", read(effect(category = "noise")).definition.category)
+        assertEquals("move", read(effect(category = "beat")).definition.category)
+        assertEquals("color", read(effect("bloom", "stylize").put("author", "Toji Motion")).definition.category)
+        assertEquals("opacity", read(effect("dd-dissolve", "move").put("author", "Duplex")).definition.category)
+        assertEquals("move", read(effect("dd-dissolve", "move").put("author", "Someone")).definition.category)
+        assertEquals("opacity", read(effect("dd-dissolve", "opacity").put("author", "Duplex")).definition.category)
+        val files = temp.newFolder("files")
+        File(files, "effects-added").mkdirs()
+        File(files, "effects-added/toji-motion.bloom.json").writeText(effect("bloom", "stylize").put("author", "Toji Motion").toString())
+        assertEquals("color", AddedEffectStore(files).definitions().single().category)
+    }
+
+    @Test fun applyToChildrenFollowsTheOldMoveCategory() {
+        assertFalse(read(effect(category = "beat")).definition.addedMoves)
+        assertFalse(read(effect(category = "color")).definition.addedMoves)
+        assertTrue(read(effect(category = "move")).definition.addedMoves)
+        val wipe = read(effect("dd-dissolve", "move").put("author", "Duplex"))
+        assertTrue(wipe.definition.addedMoves)
+        assertTrue(read(JSONObject(wipe.json.toString())).definition.addedMoves)
+    }
+
     @Test fun savesPlacementAndClearsItWhenEffectsAreRemoved() {
         val saved = mutableMapOf<String, Set<String>>()
         val editor = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
@@ -120,6 +148,28 @@ class AddedEffectsTest {
         assertTrue(lastRemoved)
         assertEquals(emptySet<String>(), saved["shown_added_effects"])
         assertEquals(emptySet<String>(), saved["shown_added_creators"])
+    }
+
+    @Test fun communityPicturesReplaceTheRenderedOneAndKeepTheirHeroUntilRemoved() {
+        val store = AddedEffectStore(temp.root)
+        val effect = read(effect().put("author", "A Painter"))
+        val key = effect.definition.key
+        val rendered = listOf(AddedEffectPreview(effect, true, byteArrayOf(1)))
+        val provided = rendered.withPictures(mapOf(key to (byteArrayOf(2) to byteArrayOf(3))))
+        assertEquals(listOf(2, 3), provided.single().let { listOf(it.picture!!.single().toInt(), it.hero!!.single().toInt()) })
+        assertSame(rendered.single(), rendered.withPictures(mapOf("someone.else" to (byteArrayOf(2) to null))).single())
+        assertArrayEquals(byteArrayOf(1), rendered.withPictures(mapOf(key to (null to null))).single().picture)
+        store.putAll(provided)
+        val catalog = EffectCatalog().withAdded(store)
+        val added = catalog.find(effect.definition.id)!!
+        assertArrayEquals(byteArrayOf(3), catalog.bytes(added.hero))
+        assertArrayEquals(byteArrayOf(2), catalog.bytes(added.thumbnail))
+        store.putAll(rendered)
+        val again = EffectCatalog().withAdded(store).find(effect.definition.id)!!
+        assertEquals(again.thumbnail, again.hero)
+        store.putAll(provided)
+        store.remove(key)
+        assertFalse(store.hero(key).exists())
     }
 
     @Test fun packsOnlyReadRootJsonAndLimitTheirFileCount() {
@@ -248,5 +298,25 @@ class AddedEffectsTest {
         assertEquals(mapOf(original.definition.id to original.definition.runtimeXml()), runtime)
         assertFalse(File(temp.root, "effects-added/unknown.other.json").exists())
         assertFalse(temp.root.listFiles().orEmpty().any { it.name.startsWith("effects-added-") })
+    }
+
+    @Test fun aColourWheelSettingIsThreeNumbersThatKeyframeLikeAPoint() {
+        val wheel = JSONObject().put("id", "tone").put("label", "Tone").put("type", "wheel").put("default", JSONArray().put(400).put(1.5).put(-2))
+        val added = read(effect().put("params", JSONArray().put(wheel)))
+        val param = added.definition.params.single()
+        assertEquals("wheel", param.kind)
+        assertEquals("vec3", param.type)
+        assertEquals("40.000000,1.000000,-1.000000", param.default)
+        val node = added.definition.instance().children.single()
+        assertEquals("vec3", node["type"])
+        assertEquals(param.default, node["value"])
+        val keyed = node.withKeyframes(listOf(app.absentmotion.model.Keyframe(0f, "0,0,0"), app.absentmotion.model.Keyframe(1f, "200,1,-1")))
+        assertEquals("100.000000,0.500000,-0.500000", keyed.valueAt(0.5f))
+        assertTrue(added.definition.runtimeXml().contains("value=\"40.000000,1.000000,-1.000000\""))
+    }
+
+    @Test fun aColourWheelWithoutThreeNumbersIsRefused() {
+        val wheel = JSONObject().put("id", "tone").put("label", "Tone").put("type", "wheel").put("default", JSONArray().put(10).put(0.5))
+        assertTrue(runCatching { read(effect().put("params", JSONArray().put(wheel))) }.isFailure)
     }
 }

@@ -63,23 +63,23 @@ data class EffectCatalog(
     }
 
     fun search(query: String): List<EffectDefinition> {
-        val all = tiles
-        val byName = all.filter { matchesSearch(query, it.name) }.sortedWith(compareBy({ searchRank(query, it.name) }, { it.name.lowercase() }))
-        return byName + all.filter { it !in byName && matchesSearch(query, it.name, it.description) }.sortedBy { it.name.lowercase() }
+        val (named, rest) = tiles.partition { e -> matchesSearch(query, e.name) || e.aliases.any { matchesSearch(query, it) } }
+        val byName = named.map { e -> Triple(e, (e.aliases + e.name).minOf { searchRank(query, it) }, e.name.lowercase()) }
+            .sortedWith(compareBy({ it.second }, { it.third })).map { it.first }
+        return byName + rest.filter { matchesSearch(query, it.name, it.description, *it.aliases.toTypedArray()) }.sortedBy { it.name.lowercase() }
     }
 
     val categories: List<Pair<String, String>> get() =
-        ((if (definitions.any(::isNew)) listOf("new" to "New") else emptyList()) + EffectCategories).map { (k, v) -> k to (categoryNames[k] ?: v) }
+        (EffectCategories.take(Categories.size) + (if (definitions.any(::isNew)) listOf("new" to "New") else emptyList()) + EffectCategories.drop(Categories.size))
+            .map { (k, v) -> k to (categoryNames[k] ?: v) }
 
     internal fun withAdded(store: AddedEffectStore): EffectCatalog {
         val pictures = mutableMapOf<String, java.io.File>()
         val added = store.definitions().map { effect ->
-            val file = store.picture(effect.key)
-            if (!file.isFile) effect else {
-                val path = "added/${effect.key}/${java.util.UUID.randomUUID()}.webp"
-                pictures[path] = file
-                effect.copy(addedPicture = path)
+            fun path(file: java.io.File, extension: String) = file.takeIf { it.isFile }?.let {
+                "added/${effect.key}/${java.util.UUID.randomUUID()}.$extension".also { path -> pictures[path] = it }
             }
+            effect.copy(addedPicture = path(store.picture(effect.key), "webp"), addedHero = path(store.hero(effect.key), "hero.webp"))
         }
         return copy(definitions = definitions.filterNot { it.isAdded } + added, addedPictures = pictures,
             shownAddedEffects = store.shownEffects, shownAddedCreators = store.shownCreators)
@@ -108,8 +108,9 @@ data class EffectCatalog(
     }
 
     companion object {
-        val Categories = linkedMapOf("color" to "Color", "blur" to "Blur", "distort" to "Distort", "stylize" to "Stylize",
-            "noise" to "Noise", "repeat" to "Repeat", "key" to "Key", "move" to "Move", "beat" to "Beat", "3d" to "3D", "text" to "Text", "other" to "Other")
+        val Categories = linkedMapOf("color" to "Color & Light", "drawing" to "Drawing & Edge", "blur" to "Blur", "distort" to "Distortion/Warp",
+            "procedural" to "Procedural", "3d" to "3D", "move" to "Move/Transform", "repeat" to "Repeat", "key" to "Matte/Mask/Key",
+            "opacity" to "Opacity/Visibility", "text" to "Text", "other" to "Other")
 
         fun read(context: Context): EffectCatalog {
             val tag = currentLanguage(context).tag
@@ -147,6 +148,7 @@ private fun EffectDefinition.translated(json: JSONObject): EffectDefinition {
     return copy(
         name = json.optString("name").ifBlank { name },
         description = json.optString("description").ifBlank { description },
+        aliases = (json.optJSONArray("aliases")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty() + aliases + name).filter { it.isNotBlank() }.distinct(),
         params = this.params.map { p ->
             val t = params.optJSONObject(p.id) ?: return@map p
             val options = t.optJSONArray("options")?.let { a -> List(a.length()) { a.optString(it) } }

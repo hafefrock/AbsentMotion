@@ -5,16 +5,21 @@
 #include "absent/tools.h"
 #include "absent/probe.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <cstdio>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
 namespace absent {
 FILE* openFile(const std::string& path, const char* mode);
+void removeFile(const std::string& path);
 int64_t fileBytes(const std::string& path);
 }
 
@@ -44,7 +49,7 @@ struct Stepper {
     jobject target;
     jmethodID step = nullptr;
     std::thread::id home = std::this_thread::get_id();
-    bool alive = true;
+    std::atomic<bool> alive{true};
 
     Stepper(JNIEnv* e, jobject progress) : env(e), target(progress) {
         if (target) step = env->GetMethodID(env->GetObjectClass(target), "step", "(D)Z");
@@ -52,16 +57,38 @@ struct Stepper {
 
     absent::Progress progress() {
         return [this](double done) {
-            if (!step || std::this_thread::get_id() != home) return alive;
+            if (!step || std::this_thread::get_id() != home) return alive.load();
             alive = env->CallBooleanMethod(target, step, (jdouble)done) == JNI_TRUE && !env->ExceptionCheck();
-            return alive;
+            return alive.load();
         };
     }
 };
 
+jstring Text(JNIEnv* e, const std::string& s) {
+    if (e->ExceptionCheck()) return nullptr;
+    std::u16string out;
+    for (size_t at = 0; at < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[at]);
+        const size_t n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+        uint32_t code = 0xfffd;
+        if (n && at + n <= s.size()) {
+            code = n == 1 ? c : c & (0xff >> (n + 1));
+            for (size_t i = 1; i < n; ++i) code = (code << 6) | (static_cast<unsigned char>(s[at + i]) & 0x3f);
+            if (code > 0x10ffff) code = 0xfffd;
+        }
+        at += n ? n : 1;
+        if (code < 0x10000) out += char16_t(code);
+        else {
+            out += char16_t(0xd800 + ((code - 0x10000) >> 10));
+            out += char16_t(0xdc00 + ((code - 0x10000) & 0x3ff));
+        }
+    }
+    return e->NewString(reinterpret_cast<const jchar*>(out.data()), (jsize)out.size());
+}
+
 jstring Told(JNIEnv* e, bool ok, const std::string& error) {
     if (ok) return nullptr;
-    return e->NewStringUTF(error.empty() ? "failed" : error.c_str());
+    return Text(e, error.empty() ? "failed" : error);
 }
 
 uint32_t CodecOf(const std::string& name) {
@@ -86,6 +113,22 @@ absent::EncodeSpec SpecOf(const std::string& codec, int width, int height, int f
     return spec;
 }
 
+bool SoftwareBackend(const char* name) {
+    const std::string backend = name ? name : "";
+    return backend == "x264" || backend == "x265" || backend == "svt-av1" || backend == "libvpx" || backend == "openapv";
+}
+
+bool ListedSoftware(uint32_t codec) {
+    for (const absent::EncoderInfo& info : absent::encoders()) if (info.kind == absent::Kind::Video && !info.hardware && info.codec == codec) return true;
+    return false;
+}
+
+std::unique_ptr<absent::VideoEncoder> OpenNamed(const absent::EncodeSpec& spec) {
+    auto encoder = absent::VideoEncoder::open(spec);
+    if (encoder && SoftwareBackend(encoder->backend()) != spec.software && (spec.software || ListedSoftware(spec.codec))) return nullptr;
+    return encoder;
+}
+
 struct Export {
     std::string path;
     std::unique_ptr<absent::VideoEncoder> encoder;
@@ -95,15 +138,16 @@ struct Export {
     FILE* sound = nullptr;
     int videoTrack = -1, audioTrack = -1;
     int fps = 30, rate = 48000, channels = 2, step = 1024;
-    int64_t frames = 0, soundFrames = 0, soundDone = 0, soundPackets = 0;
+    int64_t frames = 0, soundFrames = 0, soundDone = 0, soundPackets = 0, frameBytes = 0;
     bool configured = false, done = false;
     std::string error;
     std::vector<int16_t> pcm, mono;
+    std::vector<uint8_t> pixels;
 
     ~Export() {
         if (sound) fclose(sound);
         writer.reset();
-        if (!done) remove(path.c_str());
+        if (!done) absent::removeFile(path);
     }
 
     bool fail(const std::string& text) {
@@ -139,10 +183,12 @@ struct Export {
                 for (size_t i = 0; i < got; ++i) mono[i] = (int16_t)((pcm[2 * i] + pcm[2 * i + 1]) / 2);
                 samples = mono.data();
             }
-            if (!(opus ? opus->encode(samples, got, sink) : aac->encode(samples, got, sink))) return fail("the audio encoder failed");
+            if (!opus && !aac) {
+                if (!writer->write(audioTrack, reinterpret_cast<const uint8_t*>(samples), got * channels * 2, soundDone, soundDone, (uint32_t)got, true)) return fail("writing the sound failed");
+            } else if (!(opus ? opus->encode(samples, got, sink) : aac->encode(samples, got, sink))) return fail("the audio encoder failed");
             soundDone += (int64_t)got;
         }
-        if (last && !(opus ? opus->finish(sink) : aac->finish(sink))) return fail("the audio encoder failed");
+        if (last && (opus || aac) && !(opus ? opus->finish(sink) : aac->finish(sink))) return fail("the audio encoder failed");
         return true;
     }
 
@@ -157,6 +203,7 @@ struct Export {
     bool finish() {
         if (!encoder->finish()) return fail("the video encoder failed");
         drain();
+        if (frames > 0 && !configured) return fail("the video encoder gave no pictures");
         if (!feed(soundFrames, true)) return false;
         std::string problem;
         if (!writer->finish(&problem)) return fail(problem);
@@ -174,18 +221,19 @@ struct Sound {
 
     ~Sound() {
         writer.reset();
-        if (!done) remove(path.c_str());
+        if (!done) absent::removeFile(path);
     }
 };
 
 struct Sink {
     std::unique_ptr<absent::FrameWriter> writer;
     std::string path;
+    std::vector<uint8_t> pixels;
     bool done = false;
 
     ~Sink() {
         writer.reset();
-        if (!done) remove(path.c_str());
+        if (!done) absent::removeFile(path);
     }
 };
 
@@ -195,6 +243,11 @@ struct Camera {
     std::vector<uint8_t> pixels;
     int width = 0, height = 0;
     int serial = 0;
+    std::mutex stillLock;
+    std::condition_variable stillReady;
+    std::atomic<bool> wantStill{false};
+    std::vector<uint8_t> still;
+    int stillWidth = 0, stillHeight = 0;
 
     ~Camera() { session.reset(); }
 };
@@ -210,7 +263,7 @@ extern "C" {
 JNIEXPORT jstring JNICALL JNI(probe)(JNIEnv* e, jobject, jstring path) {
     const std::string file = DesktopString(e, path);
     const std::string json = Guarded(std::string(), [&] { return absent::probeJson(file, false); });
-    return json.empty() ? nullptr : e->NewStringUTF(json.c_str());
+    return json.empty() ? nullptr : Text(e, json);
 }
 
 JNIEXPORT jdoubleArray JNICALL JNI(packets)(JNIEnv* e, jobject, jstring path, jint stream) {
@@ -238,14 +291,13 @@ JNIEXPORT jdoubleArray JNICALL JNI(packets)(JNIEnv* e, jobject, jstring path, ji
 JNIEXPORT jlong JNICALL JNI(pcmOpen)(JNIEnv* e, jobject, jstring path, jint rate, jint channels, jdouble seconds) {
     const std::string file = DesktopString(e, path);
     return Guarded<jlong>(0, [&]() -> jlong {
-        auto source = absent::Reader::open(file);
-        const absent::Track* track = source ? source->first(absent::Kind::Audio) : nullptr;
-        if (!track || !track->timescale) return 0;
-        const double lead = TrackStart(*track) - FileStart(*source);
-        source.reset();
         auto made = std::make_unique<Pcm>();
         made->reader = absent::PcmReader::open(file, rate, channels);
         if (!made->reader) return 0;
+        const absent::Reader& source = made->reader->file();
+        const absent::Track* track = source.first(absent::Kind::Audio);
+        if (!track || !track->timescale) return 0;
+        const double lead = TrackStart(*track) - FileStart(source);
         made->at = (int64_t)std::llround(seconds * double(rate)) - (int64_t)std::llround(lead * double(rate));
         return reinterpret_cast<jlong>(made.release());
     });
@@ -260,13 +312,14 @@ JNIEXPORT jint JNICALL JNI(pcmRead)(JNIEnv* e, jobject, jlong h, jbyteArray out,
     p.samples.resize(got * (size_t)channels);
     if (!Guarded(false, [&] { return p.reader->read(p.at, got, p.samples.data()); })) return -1;
     p.at += (int64_t)got;
+    const double peak = p.reader->mixPeak();
+    const float gain = peak > 1 ? float(1 / peak) : 1.0f;
     if (whole == JNI_TRUE) {
         std::vector<int16_t> shorts(p.samples.size());
-        const double peak = p.reader->mixPeak();
-        const float gain = peak > 1 ? float(1 / peak) : 1.0f;
         for (size_t i = 0; i < shorts.size(); ++i) shorts[i] = (int16_t)std::clamp(std::lrintf(p.samples[i] * gain * 32768.0f), -32768L, 32767L);
         e->SetByteArrayRegion(out, 0, (jsize)(shorts.size() * 2), reinterpret_cast<const jbyte*>(shorts.data()));
     } else {
+        if (gain != 1.0f) for (float& v : p.samples) v *= gain;
         e->SetByteArrayRegion(out, 0, (jsize)(p.samples.size() * 4), reinterpret_cast<const jbyte*>(p.samples.data()));
     }
     return (jint)got;
@@ -298,6 +351,8 @@ JNIEXPORT jdoubleArray JNICALL JNI(framesInfo)(JNIEnv* e, jobject, jlong h) {
 
 JNIEXPORT jint JNICALL JNI(framesIndexAt)(JNIEnv*, jobject, jlong h, jdouble seconds) { return (jint)frames(h)->reader->indexAt(seconds); }
 
+JNIEXPORT jint JNICALL JNI(framesKeyNear)(JNIEnv*, jobject, jlong h, jint index) { return (jint)frames(h)->reader->keyNear((uint32_t)index); }
+
 JNIEXPORT jdouble JNICALL JNI(framesSeconds)(JNIEnv*, jobject, jlong h, jint index) { return frames(h)->reader->seconds((uint32_t)index); }
 
 JNIEXPORT jboolean JNICALL JNI(framesRead)(JNIEnv* e, jobject, jlong h, jint index, jbyteArray out) {
@@ -322,7 +377,7 @@ JNIEXPORT jstring JNICALL JNI(openProblem)(JNIEnv* e, jobject, jstring path) {
         if (sound && error.empty()) absent::AudioDecoder::open(*reader, *sound, &error);
         return true;
     });
-    return error.empty() ? nullptr : e->NewStringUTF(error.c_str());
+    return error.empty() ? nullptr : Text(e, error);
 }
 
 JNIEXPORT jboolean JNICALL JNI(divxDecoder)(JNIEnv*, jobject) {
@@ -336,25 +391,31 @@ JNIEXPORT jboolean JNICALL JNI(divxDecoder)(JNIEnv*, jobject) {
 JNIEXPORT jstring JNICALL JNI(encoders)(JNIEnv* e, jobject) {
     std::string text;
     for (const absent::EncoderInfo& info : absent::encoders()) text += info.name + "\n";
-    return e->NewStringUTF(text.c_str());
+    return Text(e, text);
 }
 
-JNIEXPORT jboolean JNICALL JNI(encoderWorks)(JNIEnv* e, jobject, jstring codec, jint width, jint height, jint fps, jint bitrate) {
-    const absent::EncodeSpec spec = SpecOf(DesktopString(e, codec), width, height, fps, bitrate, fps);
-    return spec.codec && Guarded(false, [&] { return absent::encoderWorks(spec); }) ? JNI_TRUE : JNI_FALSE;
+JNIEXPORT jboolean JNICALL JNI(encoderWorks)(JNIEnv* e, jobject, jstring codec, jint width, jint height, jint fps, jint bitrate, jboolean software) {
+    absent::EncodeSpec spec = SpecOf(DesktopString(e, codec), width, height, fps, bitrate, fps);
+    spec.software = software == JNI_TRUE;
+    return spec.codec && Guarded(false, [&] {
+        if (!OpenNamed(spec)) return false;
+        return absent::encoderWorks(spec);
+    }) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jlong JNICALL JNI(exportOpen)(JNIEnv* e, jobject, jstring path, jstring codec, jint width, jint height, jint fps, jint bitrate, jint sound, jint soundBitrate, jint rate, jint channels, jstring pcmPath) {
+JNIEXPORT jlong JNICALL JNI(exportOpen)(JNIEnv* e, jobject, jstring path, jstring codec, jint width, jint height, jint fps, jint bitrate, jint sound, jint soundBitrate, jint rate, jint channels, jstring pcmPath, jboolean software) {
     const std::string file = DesktopString(e, path), name = DesktopString(e, codec), samples = pcmPath ? DesktopString(e, pcmPath) : std::string();
     return Guarded<jlong>(0, [&]() -> jlong {
         auto made = std::make_unique<Export>();
         Export& x = *made;
         x.path = file;
         x.fps = std::max(fps, 1);
+        x.frameBytes = (int64_t)width * height * 4;
         absent::EncodeSpec spec = SpecOf(name, width, height, fps, bitrate, fps);
         spec.bgra = true;
+        spec.software = software == JNI_TRUE;
         if (!spec.codec) return 0;
-        x.encoder = absent::VideoEncoder::open(spec);
+        x.encoder = OpenNamed(spec);
         x.writer = absent::Writer::open(file);
         if (!x.encoder || !x.writer) return 0;
         absent::TrackSpec picture;
@@ -377,7 +438,10 @@ JNIEXPORT jlong JNICALL JNI(exportOpen)(JNIEnv* e, jobject, jstring path, jstrin
             track.sampleRate = rate;
             track.channels = x.channels;
             track.length = x.soundFrames;
-            if (sound == 2) {
+            if (sound == 3) {
+                track.codec = absent::fourcc("lpcm");
+                track.bits = 16;
+            } else if (sound == 2) {
                 if (rate != 48000) return 0;
                 x.opus = absent::OpusEncoder::open(x.channels, soundBitrate);
                 if (!x.opus) return 0;
@@ -402,10 +466,10 @@ JNIEXPORT jlong JNICALL JNI(exportOpen)(JNIEnv* e, jobject, jstring path, jstrin
 
 JNIEXPORT jboolean JNICALL JNI(exportFrame)(JNIEnv* e, jobject, jlong h, jbyteArray pixels) {
     Export& x = *reinterpret_cast<Export*>(h);
-    jbyte* bytes = e->GetByteArrayElements(pixels, nullptr);
-    if (!bytes) return JNI_FALSE;
-    const bool ok = Guarded(false, [&] { return x.frame(reinterpret_cast<const uint8_t*>(bytes)); });
-    e->ReleaseByteArrayElements(pixels, bytes, JNI_ABORT);
+    if (e->GetArrayLength(pixels) < x.frameBytes) return JNI_FALSE;
+    x.pixels.resize((size_t)x.frameBytes);
+    e->GetByteArrayRegion(pixels, 0, (jsize)x.frameBytes, reinterpret_cast<jbyte*>(x.pixels.data()));
+    const bool ok = Guarded(false, [&] { return x.frame(x.pixels.data()); });
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -414,7 +478,9 @@ JNIEXPORT jstring JNICALL JNI(exportFinish)(JNIEnv* e, jobject, jlong h) {
     return Told(e, Guarded(false, [&] { return x.finish(); }), x.error);
 }
 
-JNIEXPORT jstring JNICALL JNI(exportProblem)(JNIEnv* e, jobject, jlong h) { return e->NewStringUTF(reinterpret_cast<Export*>(h)->error.c_str()); }
+JNIEXPORT jstring JNICALL JNI(exportProblem)(JNIEnv* e, jobject, jlong h) { return Text(e, reinterpret_cast<Export*>(h)->error); }
+
+JNIEXPORT void JNICALL JNI(exportStop)(JNIEnv*, jobject, jlong h) { reinterpret_cast<Export*>(h)->encoder->stop(); }
 
 JNIEXPORT void JNICALL JNI(exportClose)(JNIEnv*, jobject, jlong h) { delete reinterpret_cast<Export*>(h); }
 
@@ -433,6 +499,7 @@ JNIEXPORT jlong JNICALL JNI(soundOpen)(JNIEnv* e, jobject, jstring path, jint fo
 
 JNIEXPORT jboolean JNICALL JNI(soundWrite)(JNIEnv* e, jobject, jlong h, jbyteArray data, jint frames, jboolean floats) {
     Sound& s = *reinterpret_cast<Sound*>(h);
+    if (frames < 0 || e->GetArrayLength(data) < (int64_t)frames * (floats == JNI_TRUE ? 8 : 4)) return JNI_FALSE;
     jbyte* bytes = e->GetByteArrayElements(data, nullptr);
     if (!bytes) return JNI_FALSE;
     const size_t count = (size_t)frames;
@@ -500,7 +567,7 @@ JNIEXPORT jdoubleArray JNICALL JNI(times)(JNIEnv* e, jobject, jstring path, jboo
     return result;
 }
 
-JNIEXPORT jstring JNICALL JNI(compress)(JNIEnv* e, jobject, jstring input, jstring output, jlong startUs, jlong endUs, jint width, jint height, jint fps, jint bitrate, jint sound, jint soundBitrate, jobject progress) {
+JNIEXPORT jstring JNICALL JNI(compress)(JNIEnv* e, jobject, jstring input, jstring output, jlong startUs, jlong endUs, jint width, jint height, jint fps, jint bitrate, jint sound, jint soundBitrate, jboolean software, jboolean proxy, jobject progress) {
     absent::CompressJob job;
     job.input = DesktopString(e, input);
     job.output = DesktopString(e, output);
@@ -512,6 +579,11 @@ JNIEXPORT jstring JNICALL JNI(compress)(JNIEnv* e, jobject, jstring input, jstri
     job.bitrate = bitrate;
     job.sound = sound == 0 ? absent::SoundChoice::None : sound == 1 ? absent::SoundChoice::Copy : absent::SoundChoice::Aac;
     job.audioBitrate = soundBitrate;
+    job.software = software == JNI_TRUE;
+    if (proxy == JNI_TRUE) {
+        job.keySeconds = 0.25;
+        job.reorder = false;
+    }
     Stepper stepper(e, progress);
     std::string error;
     return Told(e, Guarded(false, [&] { return absent::compress(job, stepper.progress(), &error); }), error);
@@ -558,10 +630,43 @@ JNIEXPORT jdoubleArray JNICALL JNI(gifVideo)(JNIEnv* e, jobject, jstring input, 
     return result;
 }
 
+JNIEXPORT jstring JNICALL JNI(join)(JNIEnv* e, jobject, jobjectArray inputs, jstring output, jboolean copy, jint width, jint height, jint fps, jint bitrate, jint soundBitrate, jobject progress) {
+    absent::JoinJob job;
+    for (jsize i = 0, n = e->GetArrayLength(inputs); i < n; ++i) {
+        jstring item = (jstring)e->GetObjectArrayElement(inputs, i);
+        job.inputs.push_back(DesktopString(e, item));
+        e->DeleteLocalRef(item);
+    }
+    job.output = DesktopString(e, output);
+    job.copy = copy == JNI_TRUE;
+    job.width = width;
+    job.height = height;
+    job.fps = fps;
+    job.bitrate = bitrate;
+    job.audioBitrate = soundBitrate;
+    Stepper stepper(e, progress);
+    std::string error;
+    return Told(e, Guarded(false, [&] { return absent::joinClips(job, stepper.progress(), &error); }), error);
+}
+
 JNIEXPORT jstring JNICALL JNI(merge)(JNIEnv* e, jobject, jstring video, jstring audio, jstring output) {
     const std::string one = DesktopString(e, video), two = DesktopString(e, audio), out = DesktopString(e, output);
     std::string error;
     return Told(e, Guarded(false, [&] { return absent::merge(one, two, out, nullptr, &error); }), error);
+}
+
+JNIEXPORT jintArray JNICALL JNI(cover)(JNIEnv* e, jobject, jstring path, jint maxSide) {
+    const std::string file = DesktopString(e, path);
+    std::vector<uint8_t> pixels;
+    int width = 0, height = 0;
+    if (!Guarded(false, [&] { return absent::coverArt(file, maxSide, absent::PixelLayout::Bgra, pixels, width, height); }) || width <= 0 || height <= 0) return nullptr;
+    const jsize count = (jsize)((size_t)width * (size_t)height);
+    auto result = e->NewIntArray(count + 2);
+    if (!result) return nullptr;
+    const jint size[2] = {width, height};
+    e->SetIntArrayRegion(result, 0, 2, size);
+    e->SetIntArrayRegion(result, 2, count, reinterpret_cast<const jint*>(pixels.data()));
+    return result;
 }
 
 JNIEXPORT jstring JNICALL JNI(stripAudio)(JNIEnv* e, jobject, jstring input, jstring output) {
@@ -606,10 +711,9 @@ JNIEXPORT jlong JNICALL JNI(sinkOpen)(JNIEnv* e, jobject, jstring path, jint wid
 JNIEXPORT jboolean JNICALL JNI(sinkWrite)(JNIEnv* e, jobject, jlong h, jbyteArray pixels) {
     Sink& s = *reinterpret_cast<Sink*>(h);
     if ((size_t)e->GetArrayLength(pixels) < s.writer->frameBytes()) return JNI_FALSE;
-    jbyte* bytes = e->GetByteArrayElements(pixels, nullptr);
-    if (!bytes) return JNI_FALSE;
-    const bool ok = Guarded(false, [&] { return s.writer->write(reinterpret_cast<const uint8_t*>(bytes)); });
-    e->ReleaseByteArrayElements(pixels, bytes, JNI_ABORT);
+    s.pixels.resize(s.writer->frameBytes());
+    e->GetByteArrayRegion(pixels, 0, (jsize)s.pixels.size(), reinterpret_cast<jbyte*>(s.pixels.data()));
+    const bool ok = Guarded(false, [&] { return s.writer->write(s.pixels.data()); });
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -625,7 +729,7 @@ JNIEXPORT jstring JNICALL JNI(speech)(JNIEnv* e, jobject, jstring input, jstring
     const std::string in = DesktopString(e, input), out = DesktopString(e, output);
     std::string error;
     const bool ok = Guarded(false, [&] { return absent::convertSpeech(in, out, rate, speed, pitch, &error); });
-    if (!ok) remove(out.c_str());
+    if (!ok) absent::removeFile(out);
     return Told(e, ok, error);
 }
 
@@ -635,7 +739,7 @@ JNIEXPORT jstring JNICALL JNI(devices)(JNIEnv* e, jobject) {
         for (const absent::CaptureDevice& device : absent::captureDevices()) text += std::string(device.video ? "video" : "audio") + "\t" + device.id + "\t" + device.name + "\n";
         return true;
     });
-    return e->NewStringUTF(text.c_str());
+    return Text(e, text);
 }
 
 JNIEXPORT jlong JNICALL JNI(cameraOpen)(JNIEnv* e, jobject, jstring video, jstring audio, jstring record, jint maxWidth) {
@@ -654,6 +758,15 @@ JNIEXPORT jlong JNICALL JNI(cameraOpen)(JNIEnv* e, jobject, jstring video, jstri
             raw->width = width;
             raw->height = height;
             ++raw->serial;
+        };
+        spec.stillWanted = [raw] { return raw->wantStill.load(); };
+        spec.still = [raw](const uint8_t* bgra, int width, int height, double) {
+            std::lock_guard<std::mutex> hold(raw->stillLock);
+            raw->still.assign(bgra, bgra + (size_t)width * (size_t)height * 4);
+            raw->stillWidth = width;
+            raw->stillHeight = height;
+            raw->wantStill = false;
+            raw->stillReady.notify_all();
         };
         (void)maxWidth;
         made->session = absent::CaptureSession::open(spec);
@@ -678,9 +791,25 @@ JNIEXPORT jint JNICALL JNI(cameraCopy)(JNIEnv* e, jobject, jlong h, jbyteArray o
     return c.serial;
 }
 
+JNIEXPORT jbyteArray JNICALL JNI(cameraStill)(JNIEnv* e, jobject, jlong h, jintArray size, jint waitMs) {
+    Camera& c = *reinterpret_cast<Camera*>(h);
+    std::unique_lock<std::mutex> hold(c.stillLock);
+    c.still.clear();
+    c.wantStill = true;
+    const bool got = c.stillReady.wait_for(hold, std::chrono::milliseconds(waitMs), [&] { return !c.still.empty(); });
+    c.wantStill = false;
+    if (!got) return nullptr;
+    jbyteArray out = e->NewByteArray((jsize)c.still.size());
+    if (out) e->SetByteArrayRegion(out, 0, (jsize)c.still.size(), reinterpret_cast<const jbyte*>(c.still.data()));
+    const jint shape[2] = {c.stillWidth, c.stillHeight};
+    e->SetIntArrayRegion(size, 0, 2, shape);
+    std::vector<uint8_t>().swap(c.still);
+    return out;
+}
+
 JNIEXPORT jstring JNICALL JNI(cameraFailed)(JNIEnv* e, jobject, jlong h) {
     std::string error;
-    return reinterpret_cast<Camera*>(h)->session->failed(&error) ? e->NewStringUTF(error.empty() ? "failed" : error.c_str()) : nullptr;
+    return reinterpret_cast<Camera*>(h)->session->failed(&error) ? Text(e, error.empty() ? "failed" : error) : nullptr;
 }
 
 JNIEXPORT jstring JNICALL JNI(cameraFinish)(JNIEnv* e, jobject, jlong h) {

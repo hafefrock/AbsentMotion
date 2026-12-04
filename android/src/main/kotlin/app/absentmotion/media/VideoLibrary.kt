@@ -17,15 +17,14 @@ import app.absentmotion.export.SmoothLevel
 import app.absentmotion.export.Smoothing
 import app.absentmotion.model.FramePair
 import app.absentmotion.model.Layer
-import app.absentmotion.model.LayerTrack
 import app.absentmotion.model.MoshPlan
-import app.absentmotion.model.layerTracks
 import app.absentmotion.model.moshPlan
 import app.absentmotion.model.Scene
 import app.absentmotion.model.exportFrameMs
 import app.absentmotion.model.feedbackStep
 import app.absentmotion.model.feedbackTrail
 import app.absentmotion.model.localMs
+import app.absentmotion.model.mediaName
 import app.absentmotion.model.needs
 import app.absentmotion.model.pairAround
 import app.absentmotion.model.VideoTiming
@@ -57,6 +56,9 @@ object DebugFrameInterpolation {
     internal fun params() = floatArrayOf(divisor.toFloat(), levels.toFloat(), iterations.toFloat(), warps.toFloat(), alpha, fuse.toFloat())
 }
 
+internal fun videoUnavailable(name: String, failure: Exception): ExportError = (failure as? ExportError)?.takeIf { it.text.id == R.string.media_error_video_unavailable }
+    ?: ExportError(txt(R.string.media_error_video_unavailable, listOf("$name:", (failure as? ExportError)?.text ?: txt(R.string.media_error_read_frames))))
+
 class VideoLibrary(context: Context, private val engine: EngineThread) {
     private val context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -78,8 +80,9 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         scope.launch {
             for (request in requests) lock.withLock {
                 if (paused || holds.get() > 0 || request !== latest) return@withLock
-                if (proxiesFor !== request.scene.node) {
+                if (proxiesFor !== request.scene.node || proxySettings != VideoProxies.settings.value) {
                     proxiesFor = request.scene.node
+                    proxySettings = VideoProxies.settings.value
                     request.scene.videoUris().forEach { VideoProxies.request(context, it) }
                 }
                 reconcile(request)
@@ -89,6 +92,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
     }
 
     private var proxiesFor: Any? = null
+    private var proxySettings = -1
 
     fun update(scene: Scene, timeMs: Int, playing: Boolean = false) {
         if (closed) return
@@ -208,17 +212,20 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         const val RETRY_NS = 1_000_000_000L
         const val MAX_RETRIES = 3
         const val SHARP_AFTER_MS = 200L
+        const val SHARP_KEEP_MS = 1500L
     }
 
     private inner class Session(val id: Long, val uri: String) {
         private val decoderLock = Mutex()
         private val queue = Channel<Triple<Request, VideoSample, Boolean>>(Channel.CONFLATED)
         private var sharpJob: Job? = null
+        private var sharpRest: Job? = null
         private var decoder: VideoDecoder? = null
         private var sharp: VideoDecoder? = null
         private var publishedSharp = false
         private var source: String? = null
         private var proxy: String? = null
+        private var exactCopy: String? = null
         private var proxyRevision = -1
         val generation = engine.generation
         val version = fileVersion(context.contentResolver, Uri.parse(uri))
@@ -247,11 +254,16 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                             Log.w("AMVideo", "Cannot show the full-quality frame of $uri layer $id", e)
                             decoderLock.withLock { sharp?.close(); sharp = null }
                         }
+                        sharpRest?.cancel()
+                        sharpRest = scope.launch {
+                            delay(SHARP_KEEP_MS)
+                            decoderLock.withLock { sharp?.close(); sharp = null }
+                        }
                         continue
                     }
                     try {
                         decode(request, layer, exact = false)
-                        if (!request.playing && proxy != null) {
+                        if (!request.playing && proxy != null && !publishedSharp) {
                             sharpJob?.cancel()
                             sharpJob = scope.launch {
                                 delay(SHARP_AFTER_MS)
@@ -281,7 +293,18 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             catch (e: Exception) {
                 Log.w("AMVideo", "Cannot decode $uri layer $id at ${request.timeMs} ms", e)
                 decoderLock.withLock { decoder?.close(); decoder = null }
-                throw e
+                val copy = VideoProxies.ready(context, uri, version)?.takeIf { exactCopy == null }
+                if (copy != null) try {
+                    exactCopy = copy
+                    decode(request, sample, exact = true)
+                    Log.w("AMVideo", "Exporting $uri layer $id from its preview copy")
+                    return
+                } catch (again: CancellationException) { throw again }
+                catch (again: Exception) {
+                    Log.w("AMVideo", "Cannot decode the preview copy of $uri either", again)
+                    decoderLock.withLock { decoder?.close(); decoder = null }
+                }
+                throw videoUnavailable(request.scene.mediaName(uri), e)
             }
         }
 
@@ -331,7 +354,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 proxyRevision = VideoProxies.revision.value
                 proxy = VideoProxies.ready(context, uri, version)
             }
-            val wanted = if (exact) uri else proxy ?: uri
+            val wanted = if (exact) exactCopy ?: uri else proxy ?: uri
             if (full && wanted == uri) return null
             if (request.playing) { sharp?.close(); sharp = null }
             if (!full && this.source != wanted) { decoder?.close(); decoder = null; publishedPts = null; publishedMix = null; publishedMosh = null; publishedSharp = false }
@@ -416,7 +439,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             for (pts in wanted) {
                 if (pts in held) continue
                 val image = source.frame(pts, true) { false } ?: throw ExportError(txt(R.string.media_error_interp_source, stamps.frameNumber(pts)))
-                exportCheck(image.timestamp / 1000 == pts) { txt(R.string.media_error_interp_wrong_frame, stamps.frameNumber(pts)) }
+                exportCheck(kotlin.math.abs(image.timestamp / 1000 - pts) <= 1000) { txt(R.string.media_error_interp_wrong_frame, stamps.frameNumber(pts)) }
                 exportCheck(image.hardwareBuffer!!.use { engine.setVideoFrame(uri, it, id, pts, source.colorStandard, source.colorRange, image.cropRect) }) { txt(R.string.media_error_interp_import, stamps.frameNumber(pts)) }
                 held += pts
             }
@@ -519,60 +542,4 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             aiReader = null
         }
     }
-}
-
-internal fun Scene.videoUris(): Set<String> =
-    layerTracks().mapNotNullTo(LinkedHashSet()) { track -> track.layer.mediaFill?.takeIf { it.video && !isMissing(it.uri) }?.uri }
-
-internal data class VideoSample(val track: LayerTrack, val timeMs: Double) {
-    val layer get() = track.layer
-    val scene get() = track.scene
-}
-
-private const val WARM_MS = 1000
-
-internal fun Scene.videoSamples(timeMs: Int, playing: Boolean, warm: Boolean): List<VideoSample> {
-    val tracks = layerTracks().filter { track -> track.layer.mediaFill?.let { it.video && !isMissing(it.uri) } == true }
-    fun at(ms: Int, among: List<LayerTrack>) = among.mapNotNull { track -> track.timeAt(ms.toDouble(), true)?.let { VideoSample(track, it.ms) } }
-    val now = at(timeMs, tracks)
-    if (!warm) return now
-    val rest = tracks.filter { track -> now.none { it.track === track } && track.endMs > timeMs - WARM_MS && track.startMs <= timeMs + WARM_MS }
-    if (rest.isEmpty()) return now
-    val frame = frameAt(timeMs)
-    val steps = if (playing) listOf(1) else listOf(1, -1)
-    val near = steps.flatMap { step ->
-        (1..fps * WARM_MS / 1000).asSequence().map { frame + step * it }.takeWhile { it >= 0 }
-            .map { at(frameStart(it), rest) }.firstOrNull { it.isNotEmpty() }.orEmpty()
-    }
-    return now + near.distinctBy { it.layer.id }.filter { sample -> now.none { it.layer.id == sample.layer.id } }
-}
-
-internal data class SmoothFrame(val pair: FramePair, val before: Long, val after: Long, val blur: Float, val soft: Boolean)
-
-internal fun Layer.smoothFrame(timeMs: Double, scene: Scene, stamps: LongArray, fps: Int, rate: Double, smoothing: Smoothing, shown: () -> Long): SmoothFrame? {
-    val fill = mediaFill ?: return null
-    val around = pairAround(timeMs, scene, stamps) ?: return null
-    val method = smoothing.method
-    val interpolating = method != FrameInterpolation.Off && needs(around, timeMs, scene, fps, rate)
-    val chosen = when {
-        interpolating -> around.pair
-        method != FrameInterpolation.Off && !(fps == scene.fps && rate == 1.0) -> FramePair(around.pair.a, around.pair.a, 0f)
-        else -> null
-    }
-    if (chosen == null && smoothing.blur == MotionBlur.Off) return null
-    var pair = chosen ?: shown().let { FramePair(it, it, 0f) }
-    if (method == FrameInterpolation.Blend && smoothing.level == SmoothLevel.Low && pair.t > 0f) pair = pair.copy(t = ((pair.t - 0.25f) * 2).coerceIn(0f, 1f))
-    val first = fill.inTime * 1000L - 500
-    val last = fill.outTime * 1000L - 500
-    fun step(pts: Long, by: Int): Long? {
-        val at = stamps.binarySearch(pts).let { if (it >= 0) it else -it - 2 }
-        return stamps.getOrNull(at + by)?.takeIf { it in first..last }
-    }
-    val soft = interpolating && method == FrameInterpolation.Blend && smoothing.level == SmoothLevel.High
-    if ((soft || smoothing.blur != MotionBlur.Off) && pair.a == pair.b) step(pair.a, 1)?.let { pair = FramePair(pair.a, it, 0f) }
-    val blur = if (smoothing.blur == MotionBlur.Off || pair.a == pair.b) 0f else {
-        val mediaUs = VideoTiming(this).speed(localMs(timeMs, scene)) * rate * 1e6 / fps
-        (smoothing.blur.shutter / 360 * mediaUs / (pair.b - pair.a) * smoothing.blurScale).toFloat()
-    }
-    return SmoothFrame(pair, if (soft) step(pair.a, -1) ?: pair.a else pair.a, if (soft) step(pair.b, 1) ?: pair.b else pair.b, blur, soft && pair.a != pair.b)
 }

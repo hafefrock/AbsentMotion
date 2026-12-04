@@ -89,7 +89,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
 
     internal suspend fun awaitEffects() { effectJob?.join() }
 
-    internal suspend fun previewAddedEffects(context: Context, added: List<AddedEffect>): List<AddedEffectPreview> {
+    internal suspend fun previewAddedEffects(context: Context, added: List<AddedEffect>, pictured: Set<String> = emptySet()): List<AddedEffectPreview> {
         if (added.isEmpty()) return emptyList()
         val sample = withContext(Dispatchers.IO) { runCatching { addedEffectSample(context) }.getOrNull() }
         return try {
@@ -98,7 +98,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 NativeEngine(engine().backend).use { preview ->
                     added.map {
                         coroutineContext.ensureActive()
-                        previewAddedEffect(preview, it, sample)
+                        previewAddedEffect(preview, it, sample.takeIf { _ -> it.definition.key !in pictured })
                     }
                 }
             }
@@ -174,6 +174,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
     @Volatile private var mediaScene: Scene? = null
     private val pictureRevision = MutableStateFlow(0L)
     val mediaRevision = pictureRevision.asStateFlow()
+    private val pictureLoads = PictureLoads()
     private val installedSources = MutableStateFlow<Map<String, String>>(emptyMap())
     val sources = installedSources.asStateFlow()
     val instance = instances.incrementAndGet()
@@ -250,6 +251,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         }
         return engine ?: startEngine().also { next ->
             engine = next
+            app.absentmotion.library.CrashLogs.gpu = app.absentmotion.library.gpuText(next.info)
             if (lost) {
                 lost = false
                 generation++
@@ -347,6 +349,14 @@ class EngineThread(private val background: Int, context: Context? = null, privat
 
     private val shown = ArrayList<Shown>()
 
+    class Still(val bitmap: android.graphics.Bitmap, val view: PreviewView, val owner: Any?)
+    @Volatile var still: Still? = null
+    private val presentedTo = MutableStateFlow<Surface?>(null)
+    val presented = presentedTo.asStateFlow()
+    private val requestedFlow = MutableStateFlow(0L to null as PreviewView?)
+    val requested = requestedFlow.asStateFlow()
+    val shownView: PreviewView? get() = view
+
     private fun topSurface(): Surface? = shown.lastOrNull { it.surface?.isValid == true }?.surface
 
     fun attach(owner: Any, surface: Surface? = null) {
@@ -390,6 +400,8 @@ class EngineThread(private val background: Int, context: Context? = null, privat
             target = engine().attach(surface, forEncoder = false)
             this.surface = surface
             mediaScene?.let { videos?.update(it, requestedView?.timeMs ?: 0, playing) }
+            val own = synchronized(shown) { shown.lastOrNull { it.surface === surface }?.view } ?: return
+            if (own !== view) pendingView.set(own to viewSerial.incrementAndGet())
             renderNow()
         } catch (e: Exception) {
             Log.e("AMEngine", "preview attachment failed", e)
@@ -441,7 +453,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 mediaKey = key
                 val serial = refreshes.get()
                 mediaJob?.cancel()
-                mediaJob = mediaScope.launch { media.update(next); checked(serial) }.also { loading -> loading.invokeOnCompletion { requestRender() } }
+                mediaJob = mediaScope.launch { media.update(next); pictureLoads.settled(next.node.imageUris()); checked(serial) }.also { loading -> loading.invokeOnCompletion { requestRender() } }
             }
         }
         requestRender()
@@ -451,7 +463,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         val next = mediaScene ?: return
         val serial = refreshes.incrementAndGet()
         mediaJob?.cancel()
-        mediaJob = mediaScope.launch { media?.update(next); checked(serial); videos?.retry() }.also { loading -> loading.invokeOnCompletion { requestRender() } }
+        mediaJob = mediaScope.launch { media?.update(next); pictureLoads.settled(next.node.imageUris()); checked(serial); videos?.retry() }.also { loading -> loading.invokeOnCompletion { requestRender() } }
     }
 
     private fun checked(serial: Long) = synchronized(refreshes) { if (serial > checkedRefresh) checkedRefresh = serial }
@@ -465,6 +477,10 @@ class EngineThread(private val background: Int, context: Context? = null, privat
             try {
                 withContext(dispatcher) { check(!closed) { "engine closed" }; capturing = true }
                 videos?.withExact(scene, timeMs) {}
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("AMVideo", "video frames are not ready at $timeMs ms", e)
             }
             finally {
                 withContext(NonCancellable + dispatcher) { capturing = false; renderNow() }
@@ -484,6 +500,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
 
     fun setPlaying(value: Boolean) {
         playing = value
+        app.absentmotion.media.VideoProxies.playing = value
         mediaScene?.let { videos?.update(it, requestedView?.timeMs ?: 0, value) }
     }
 
@@ -527,7 +544,10 @@ class EngineThread(private val background: Int, context: Context? = null, privat
 
     suspend fun setPicture(uri: String, bitmap: Bitmap?, layerId: Long = 0): Boolean = withContext(dispatcher) {
         if (closed) return@withContext false
-        engine().setPicture(uri, bitmap, layerId).also { if (bitmap != null) pictureRevision.update { it + 1 }; renderNow() }
+        engine().setPicture(uri, bitmap, layerId).also { set ->
+            if (bitmap == null) pictureLoads.removed(uri) else if (set && pictureLoads.installed(uri)) pictureRevision.update { it + 1 }
+            renderNow()
+        }
     }
 
     suspend fun setModel(uri: String, mesh: Mesh?, textures: List<Bitmap?>): Boolean = withContext(dispatcher) {
@@ -548,6 +568,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         mediaScene?.let { videos?.update(it, view.timeMs, playing) }
         val serial = viewSerial.incrementAndGet()
         pendingView.set(view to serial)
+        requestedFlow.value = serial to view
         requestRender()
         return serial
     }
@@ -651,6 +672,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                     }
                     if (RenderStats.recording) RenderStats.add((System.nanoTime() - started) / 1e6, v.timeMs)
                     renders++
+                    if (presentedTo.value !== surface) presentedTo.value = surface
                     if (exact) renderedView.value = RenderedView(shownSerial, v.timeMs)
                 }
             }
@@ -750,7 +772,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         awaitMedia()
         fontJob?.join()
         effectJob?.join()
-        val document = withContext(Dispatchers.Default) { Scene.parse(xml) }
+        val (document, sent) = withContext(Dispatchers.Default) { Scene.parseForEngine(xml) }
         fonts?.let { library -> document.fontNames().forEach { library.resolve(it) } }
         var shown: String? = null
         try {
@@ -761,7 +783,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 applyPending()
                 shown = scene
                 capturing = true
-                setEngineScene(xml, timeMs)
+                setEngineScene(sent, timeMs)
             }
             suspend fun draw(): Boolean = withContext(dispatcher) {
                 val start = System.nanoTime()
@@ -823,7 +845,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         awaitMedia()
         fontJob?.join()
         effectJob?.join()
-        val document = withContext(Dispatchers.Default) { Scene.parse(xml) }
+        val (document, sent) = withContext(Dispatchers.Default) { Scene.parseForEngine(xml) }
         fonts?.let { library -> document.fontNames().forEach { library.resolve(it) } }
         var shown: String? = null
         var swapped = false
@@ -841,7 +863,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
                 shown = scene
                 capturing = true
                 swapped = true
-                setEngineScene(xml, 0)
+                setEngineScene(sent, 0)
             }
             ExportSession(document, smoothing, fps).block()
         } finally {
@@ -888,6 +910,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
     @Synchronized fun close() {
         if (closed) return
         closed = true
+        if (playing) app.absentmotion.media.VideoProxies.playing = false
         audio?.close()
         mediaJob?.cancel()
         mediaScope.launch {

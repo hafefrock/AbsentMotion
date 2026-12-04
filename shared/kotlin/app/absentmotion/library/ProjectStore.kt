@@ -28,8 +28,8 @@ data class ProjectInfo(
     val damaged: Boolean = false,
 )
 
-class ProjectStore(private val root: File) {
-    constructor(context: Context) : this(context.filesDir)
+class ProjectStore(private val root: File, private val dropProxies: (Collection<String>, (String) -> Boolean) -> Unit = { _, _ -> }) {
+    constructor(context: Context) : this(context.filesDir, proxyDropper(context.applicationContext))
 
     private val dir = File(root, "projects").apply { mkdirs() }
 
@@ -197,29 +197,51 @@ class ProjectStore(private val root: File) {
         val incoming = text(from) ?: throw java.io.IOException("Missing project $from")
         text(id)?.let { if (projectScene(it) != null) versions.snapshot(id, it) else versions.keepDamaged(id, it) }
         val source = mediaDir(from)
-        var xml = incoming
-        if (source.isDirectory) {
-            val moved = mediaDir(id).apply { mkdirs() }.child("from-$from")
-            if (!source.renameTo(moved)) { source.copyRecursively(moved, overwrite = true); source.deleteRecursively() }
+        val moved = mediaDir(id).child("from-$from").takeIf { source.isDirectory }
+        val xml = if (moved == null) incoming else {
             val old = folderUri(source)
             val new = folderUri(moved)
-            xml = Scene(Scene.parse(incoming).node.mapMediaUris { uri -> fileForm(uri).let { if (it.startsWith(old)) new + it.substring(old.length) else uri } }).toXml()
+            Scene(Scene.parse(incoming).node.mapMediaUris { uri -> fileForm(uri).let { if (it.startsWith(old)) new + it.substring(old.length) else uri } }).toXml()
         }
-        save(id, xml)
-        thumbnailFile(from).takeIf { it.exists() }?.let { it.copyTo(thumbnailFile(id), overwrite = true); it.delete() }
+        fun move(a: File, b: File) {
+            b.parentFile?.mkdirs()
+            if (!a.renameTo(b)) { a.copyRecursively(b, overwrite = true); a.deleteRecursively() }
+        }
+        moved?.let { move(source, it) }
+        try {
+            save(id, xml)
+        } catch (t: Throwable) {
+            moved?.let { runCatching { move(it, source) } }
+            throw t
+        }
+        runCatching { thumbnailFile(from).takeIf { it.exists() }?.let { it.copyTo(thumbnailFile(id), overwrite = true); it.delete() } }
         sceneFile(from).delete()
         recoveryFile(from).delete()
         versions.delete(from)
     }
 
-    fun delete(id: String, aiDir: File? = null) {
-        val own = listOfNotNull(text(id)) + versions.list(id).mapNotNull { runCatching { it.file.readText() }.getOrNull() }
-        val owners = (listOf(id) + own.flatMap { runCatching { Scene.parse(it).node.keptUris() }.getOrDefault(emptySet()) }.mapNotNull(::ownerOf)).distinct()
-        sceneFile(id).delete()
-        thumbnailFile(id).delete()
-        recoveryFile(id).delete()
-        versions.delete(id)
-        val targets = owners.filter { it == id || !sceneFile(it).exists() }
+    fun delete(id: String, aiDir: File? = null) = delete(listOf(id), aiDir)
+
+    fun delete(all: Collection<String>, aiDir: File? = null) {
+        val ids = all.toSet()
+        val ownUris = LinkedHashSet<String>()
+        for (id in ids) {
+            val own = listOfNotNull(text(id)) + versions.list(id).mapNotNull { runCatching { it.file.readText() }.getOrNull() }
+            own.flatMapTo(ownUris) { runCatching { Scene.parse(it).node.keptUris() }.getOrDefault(emptySet()) }
+        }
+        val owners = (ids + ownUris.mapNotNull(::ownerOf)).distinct()
+        for (id in ids) {
+            sceneFile(id).delete()
+            thumbnailFile(id).delete()
+            recoveryFile(id).delete()
+            versions.delete(id)
+        }
+        val others by lazy {
+            (dir.listFiles { f -> f.extension == "xml" }.orEmpty().toList() + File(root, "templates").listFiles { f -> f.isDirectory }.orEmpty().map { File(it, "scene.xml") })
+                .flatMapTo(HashSet()) { f -> runCatching { Scene.parse(f.readText()).node.keptUris().map(::fileForm) }.getOrDefault(emptyList()) }
+        }
+        runCatching { dropProxies(ownUris) { fileForm(it) in others } }
+        val targets = owners.filter { it in ids || !sceneFile(it).exists() }
         if (aiDir?.list().isNullOrEmpty() && targets.all { mediaDir(it).list().isNullOrEmpty() }) {
             targets.forEach { mediaDir(it).delete() }
             return
@@ -263,6 +285,9 @@ class ProjectStore(private val root: File) {
 
     fun inMediaFolder(uri: String): Boolean = ownerOf(uri) != null
 
+    fun mentions(part: String): Boolean = (dir.listFiles { f -> f.extension == "xml" }.orEmpty().toList() + File(root, "templates").listFiles { f -> f.isDirectory }.orEmpty().map { File(it, "scene.xml") })
+        .any { f -> f.exists() && runCatching { f.readText().contains(part) }.getOrDefault(true) }
+
     private fun ownerOf(uri: String): String? {
         val media = folderUri(File(root, "media"))
         return fileForm(uri).takeIf { it.startsWith(media) }?.removePrefix(media)?.substringBefore('/')?.takeIf(::safeSegment)
@@ -287,6 +312,8 @@ class ProjectStore(private val root: File) {
 internal fun projectScene(text: String): Scene? = runCatching { Scene.parse(text) }.getOrNull()?.takeIf { scene ->
     scene.node.name == "scene" && (scene.node["width"]?.toIntOrNull() ?: 0) > 0 && (scene.node["height"]?.toIntOrNull() ?: 0) > 0
 }
+
+private fun proxyDropper(context: Context): (Collection<String>, (String) -> Boolean) -> Unit = { uris, used -> app.absentmotion.media.VideoProxies.drop(context, uris, used) }
 
 internal fun XmlNode.keptUris(): Set<String> = mediaUris() + buildSet {
     fun walk(n: XmlNode) {
@@ -315,10 +342,22 @@ internal fun writeAtomically(target: File, text: String, sync: Boolean = true) =
             out.write(text.toByteArray())
             if (sync) out.fd.sync()
         }
-        java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        replaceAtomically(temp, target)
     } catch (e: java.io.IOException) {
         temp.delete()
         throw e
+    }
+}
+
+internal fun replaceAtomically(temp: File, target: File, tries: Int = if (app.absentmotion.platform.PlatformFeatures.desktop) 4 else 1) {
+    repeat(tries) { attempt ->
+        try {
+            java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            return
+        } catch (e: java.nio.file.FileSystemException) {
+            if (attempt == tries - 1 || e is java.nio.file.NoSuchFileException) throw e
+            Thread.sleep(50)
+        }
     }
 }
 
