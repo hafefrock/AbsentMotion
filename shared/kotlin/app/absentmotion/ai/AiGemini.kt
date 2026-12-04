@@ -47,18 +47,13 @@ object AiGemini {
 
     val conversation = AiConversation()
 
-    /** Penyedia lain yang kompatibel OpenAI (Groq, NVIDIA, OpenRouter, dll). null berarti pakai Gemini. */
-    @Volatile
-    var remote: AiRemote? = null
-
-    private val nama: String get() = remote?.label ?: "Gemini"
+    private const val nama = "Gemini"
 
     @Volatile
     private var activeConnection: HttpURLConnection? = null
 
     fun cancelActive() {
         activeConnection?.disconnect()
-        AiOpenAi.cancelActive()
     }
 
     private const val MAX_LAYERS = 200
@@ -532,15 +527,6 @@ object AiGemini {
     }
 
     private fun callModel(model: String, apiKey: String, contents: JSONArray, thinking: String): Reply {
-        val other = remote
-        if (other != null) {
-            try {
-                val (text, content) = AiOpenAi.call(other, contents, thinking)
-                return Reply(text, content)
-            } catch (e: AiOpenAi.RemoteException) {
-                throw GeminiException(e.message ?: "${other.label} gagal menjawab")
-            }
-        }
         return try {
             post(model, apiKey, contents, thinking)
         } catch (e: GeminiException) {
