@@ -43,6 +43,8 @@ value class Scene(val node: XmlNode) {
         else withBookmarks(listOf(frameStart(frame)))
     }
 
+    fun withoutBookmarks(): Scene = if (node.children.none { it.name == "bookmark" }) this else Scene(node.copy(children = node.children.filter { it.name != "bookmark" }))
+
     fun withBookmarks(times: List<Int>): Scene {
         val have = bookmarks.toHashSet()
         val added = times.distinct().filter { it !in have }.sorted().map { XmlNode("bookmark", mapOf("t" to "$it")) }
@@ -119,9 +121,14 @@ value class Scene(val node: XmlNode) {
         return next.withChildren(next.node.children + unique(layer).node)
     }
 
-    fun freeLayerId(): Long = generateSequence { Layer.newId() }.first { layer(it) == null }
+    fun freeLayerId(): Long = node.layerIds().toHashSet().let { taken -> generateSequence { Layer.newId() }.first { it !in taken } }
 
-    private fun unique(layer: Layer): Layer = if (this.layer(layer.id) == null) layer else layer.withId(freeLayerId())
+    private fun unique(layer: Layer): Layer {
+        val taken = node.layerIds().toHashSet()
+        val incoming = layer.node.layerIds().filter { it != 0L }
+        if (incoming.none { it in taken } && incoming.size == incoming.toHashSet().size) return layer
+        return layer.copy(node = XmlNode("scene", children = listOf(layer.node)).withUniqueLayerIds(taken).children.single())
+    }
 
     fun remove(id: Long): Scene = withChildren(node.children.filterNot { it.name in LAYER_TAGS && Layer(it).id == id }.map { it.withoutValueLinks(setOf(id)) })
 
@@ -188,7 +195,13 @@ value class Scene(val node: XmlNode) {
     companion object {
         val LAYER_TAGS = setOf("shape", "text", "drawing", "embedScene", "camera", "audio", "nullobj", "model", "light")
 
-        fun parse(xml: String) = Scene(XmlNode.parse(xml).withoutAnyValueLinks())
+        fun parse(xml: String) = Scene(XmlNode.parse(xml).withoutAnyValueLinks().uniqueIds())
+
+        fun parseForEngine(xml: String): Pair<Scene, String> = XmlNode.parse(xml).withoutAnyValueLinks().let { raw ->
+            raw.uniqueIds().let { node -> Scene(node) to if (node === raw) xml else node.toXml() }
+        }
+
+        private fun XmlNode.uniqueIds(): XmlNode = if (duplicateLayerIds()) withUniqueLayerIds() else this
 
         fun create(title: String, width: Int, height: Int, fps: Int, bgColor: Int) = Scene(
             XmlNode(
@@ -236,7 +249,7 @@ fun Scene.pinnedPath(layer: Layer): Layer {
 fun Layer.withPinnedClock(): Layer =
     if (nested == null || node["retimeLength"] != null) this else copy(node = node.with("retimeLength", "${endTime - startTime + nestedCut}"))
 
-data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingPointRange<Float> = t..t, val displayNumbers: Map<PropRef, FloatArray> = emptyMap()) {
+data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingPointRange<Float> = t..t) {
     val mediaFill: MediaFill? get() {
         if (fillType != "media") return null
         val uri = node["fillImage"] ?: node["fillVideo"] ?: return null
@@ -276,7 +289,7 @@ data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingP
     val tilt: FloatArray get() = transform("tilt", 0f, 0f)
 
     fun transform(name: String, vararg defaults: Float): FloatArray =
-        displayNumbers[PropRef(PropRef.Kind.Transform, name)]?.copyOf(defaults.size) ?: floats(node.child("transform")?.child(name)?.valueAt(t), defaults)
+        floats(node.child("transform")?.child(name)?.valueAt(t), defaults)
 
     fun propText(name: String): String? = element(PropRef.shape(name))?.valueAt(t)
 
@@ -374,7 +387,8 @@ data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingP
         val index = element.stretchAt(snap)
         if (index < 0) return null
         val keys = element.keyframes
-        return (t - keys[index - 1].t) / (keys[index].t - keys[index - 1].t)
+        val span = keys[index].t - keys[index - 1].t
+        return if (span > 0f) (t - keys[index - 1].t) / span else null
     }
 
     fun withEasing(ref: PropRef, easing: Easing): Layer {
@@ -404,6 +418,8 @@ data class Layer(val node: XmlNode, val t: Float = 0f, val snap: ClosedFloatingP
         walk(if (scope == null) node else scopeNode(scope) ?: return emptyList())
         return out.toList()
     }
+
+    fun otherKeyframeTimes(scope: KeyScope): List<Int> = keyframeTimes() - keyframeTimes(scope).toSet()
 
     private fun scopeNode(scope: KeyScope): XmlNode? = if (scope.ref != null) element(scope.ref) else effects.getOrNull(scope.effectIndex)
 

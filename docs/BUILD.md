@@ -69,9 +69,9 @@ of the build: the app downloads each one the first time it is used.
 
 ## 5. Skia
 
-Skia is pinned to **branch `chrome/m156`, commit `95ee33d7ec7791ab9c071675710a14fe6408ae4f`**, plus one local patch
-(`tools/skia-patches/vulkan-dst-read-copy.patch`, which changes the Vulkan back end to copy the destination for
-blend modes).
+Skia is pinned to **branch `chrome/m156`, commit `95ee33d7ec7791ab9c071675710a14fe6408ae4f`**, plus two local patches
+(`tools/skia-patches/vulkan-dst-read-copy.patch` for Graphite and `vulkan-ganesh-dst-read-copy.patch` for Ganesh, which
+make the Vulkan back ends copy the destination for blend modes instead of reading it as an input attachment).
 
 ```
 tools/build_skia.sh
@@ -162,7 +162,14 @@ Outputs: `android/build/outputs/apk/<flavour>/<type>/app-<flavour>-<type>.apk`, 
   1 x 1 pbuffer, window surfaces for the preview and the encoder, `eglPresentationTimeANDROID` for export timestamps, and
   `SkSurfaces::WrapAndroidHardwareBuffer` for encoder buffers). Video frames on OpenGL go through `gl_yuv.cpp` when the driver has
   `GL_EXT_YUV_target`: it samples the raw Y, Cb and Cr and converts them with the stream's own matrix and range, as the Vulkan path does, because some
-  drivers (Adreno 610) read full-range BT.709 as limited range; without the extension the driver converts the frame. `EngineThread.startEngine` tries the preferred back end first and the other second, and
+  drivers (Adreno 610) read full-range BT.709 as limited range; without the extension the driver converts the frame. Before it draws it unbinds the
+  sampler object on texture unit 0 and clears the instancing divisor of attribute 0, which Skia leaves behind (a mipmapped sampler from a
+  zoomed-out picture makes the external texture incomplete, and the frame comes out solid green), and when the driver refuses the frame's
+  EGLImage it returns nothing so Skia's own import draws the frame. On Vulkan the cached imported frames are handed back to the decoder
+  (`VK_QUEUE_FAMILY_FOREIGN_EXT`, layout kept) after each copy, so the next use of the same buffer keeps its layout instead of starting again from
+  `UNDEFINED`. Debug builds run both checks on the device with `--ez framecheck true` (log tag `AMFrames`: poisoned GL state, colours against the
+  BT.709 values written into a YUV buffer, and the layout and queue of reused Vulkan frames); `--ei yuvpoison <bits>` keeps the poisoned state on
+  for the whole run (1 mipmapped sampler, 2 mirrored wrap, 4 border wrap, 8 attribute divisor, 16 refused EGLImage). `EngineThread.startEngine` tries the preferred back end first and the other second, and
   the setting restarts the engine through the same path as GPU-loss recovery. Optical flow, Smooth, motion blur and Datamosh take a `GpuContext`
   (`interpolation.h`) and run on either back end. On OpenGL `Tier.openGl` locks AI Smooth, AI Enhance, AI background removal 2.0 and Optical flow
   High ("Needs a phone with Vulkan graphics"), and the AI models run on the CPU. Debug builds take `--ez gl true` on the launch intent to force OpenGL
@@ -262,10 +269,11 @@ report outside the repository; `status`, `create`, `boot`, `run`, `stop` and `cl
 The desktop app compiles `shared/kotlin` with Compose Multiplatform (JDK 21) in its own Gradle build in `pc/`. The native
 library comes from `pc/native/CMakeLists.txt` plus the part for the running system (`macos/native/macos.cmake`,
 `windows/native/windows.cmake` or `linux/native/linux.cmake`); `pc`'s Gradle build runs `macos/build.sh`, `windows/build.ps1`
-or `linux/build.sh` for it. It needs Skia built for that system (section 5), FFmpeg's libraries and FFamp's codec
+or `linux/build.sh` for it. It needs Skia built for that system (section 5) and FFamp's codec
 libraries: `FFAMP_DEPS` points at the folder `third_party/FFamp/third_party/build_mac.sh`, `build_windows.sh` or
-`build_linux.sh` made (Linux x86_64 only for now; an arm64 Linux build leaves FFamp out), and on Windows and Linux NASM
-must be on `PATH` for the assembly of FFamp's H.264 decoder.
+`build_linux.sh` made (Linux x86_64 only for now), and on Windows and Linux NASM must be on `PATH` for the assembly of
+FFamp's H.264 decoder. The app reads, plays, exports and converts media with FFamp and has no FFmpeg; tests may use the
+`ffmpeg` and `ffprobe` programs on the build machine to make test files and judge results.
 
     cd pc
     ./gradlew run                    # start the app
@@ -276,20 +284,19 @@ must be on `PATH` for the assembly of FFamp's H.264 decoder.
 `dpkg-deb`, Xvfb, Mesa's software Vulkan driver (so the tests also run the Vulkan path) and appimagetool 1.9.1 with the AppImage
 type 2 runtime; every download is checked against its SHA-256. Use it on a Mac with Docker (arm64 natively; x64 with
 `--platform linux/amd64`, much slower) or run the same steps on an Ubuntu 24.04 machine. Without the Android SDK, point
-`AM_ANDROID_API` at the `android-api.jar` that `./gradlew -p pc androidApiJar` makes where the SDK is installed. FFmpeg is the
-BtbN `linux64-gpl-shared-9.0` or `linuxarm64-gpl-shared-9.0` build (`THIRD_PARTY_NOTICES.md` has the file names and SHA-256),
-unpacked:
+`AM_ANDROID_API` at the `android-api.jar` that `./gradlew -p pc androidApiJar` makes where the SDK is installed:
 
     docker build -t am-linux linux
     docker run --rm -v "$PWD:/src" -w /src -e AM_ANDROID_API=/src/<android-api.jar> am-linux sh -c '
         linux/skia.sh &&
-        FFMPEG_PREFIX=/src/<ffmpeg> FFAMP_DEPS=/src/<FFamp libraries> ./gradlew -p pc test createDistributable packageDeb &&
+        FFAMP_DEPS=/src/<FFamp libraries> ./gradlew -p pc test createDistributable packageDeb &&
         linux/package.sh <version>'
 
-`linux/skia.sh` builds Skia with `linux/skia-args.gn` (Ganesh and Vulkan, no OpenGL, fontconfig, Skia's own FreeType) into
+`linux/skia.sh` builds Skia with `linux/skia-args.gn` (Ganesh with Vulkan and OpenGL, fontconfig, Skia's own FreeType) into
 `third_party/skia/out/linux-arm64` or `out/linux-x64` (about 175 MB; about 25 minutes in Docker on an Apple-silicon Mac).
-It needs the pinned Skia source with its dependencies and the patch, as `tools/build_skia.sh` leaves `third_party/skia` (or
-any such checkout through `SKIA_DIR`; the source can be read-only when `SKIA_OUT` points elsewhere).
+It needs the pinned Skia source with its dependencies, as `tools/build_skia.sh` leaves `third_party/skia` (or
+any such checkout through `SKIA_DIR`), and applies the patches in `tools/skia-patches` the same way that script does (the
+source can be read-only when `SKIA_OUT` points elsewhere and the patches are already applied).
 The native library links libstdc++ statically and `linux/native/glibc_compat.c` maps the C23 `strtol` and `scanf` names,
 `fmod` and `arc4random` that Ubuntu 24.04's headers pick to older glibc symbols, so the build needs only glibc 2.35 (Ubuntu
 22.04, Debian 12 or newer). `linux/package.sh` writes `pc/build/linux-release/AbsentMotion-<version>-linux-<arm64|x86_64>.deb`,
@@ -300,7 +307,7 @@ when only the native library changed. `linux/distro_check.sh` (needs Docker) ins
 and checks that it renders, exports and starts there.
 
 **Start-up class archive.** The Java runtime that Compose links in has no class-data-sharing archive,
-so `createRuntimeImage` makes one in the runtime image itself, which `createDistributable`, `packageMsi` and `packageDeb`
+so `createRuntimeImage` makes one in the runtime image itself, which `createDistributable` and `packageDeb`
 all copy: it copies the build JDK's `java` launcher into the image for a moment, runs it with the app's GC options and
 `-Xshare:dump`, which writes `classes_nocoops.jsa` (the name the JVM looks for with ZGC) next to the runtime's
 `libjvm`/`jvm.dll`, then removes the launcher again; the log line `start-up archive: ...` shows its size. On top of that
@@ -314,7 +321,7 @@ written to; `installMac` keeps making its own full archive in the installed copy
 
 **Timing tests.** `AM_TIMING=1 ./gradlew test --tests app.absentmotion.pc.ExportTimingTest` exports a 10-second 1080x1920
 scene (a video, a picture and four effects) and prints frames per second for each stage (engine drawing and read-back,
-pipe to FFmpeg, colour conversion, the hardware and the software encoder, the whole export) and the export screen's time
+hand-over to the encoder, colour conversion, the hardware and the software encoder, the whole export) and the export screen's time
 estimate; `AM_TIMING_SECONDS` shortens the scene and `AM_SOFTWARE_RENDER=1` draws on the CPU. `AM_TIMING=1 ./gradlew test
 --tests app.absentmotion.pc.FirstProjectTimingTest` opens two new projects from the home screen and prints the time to the
 editor's first frame (`AM_TIMING_PRELOAD=off` turns the background start-up preload off, `AM_TIMING_IDLE_MS` sets how long
@@ -327,8 +334,8 @@ class and method. Without any Vulkan driver the engine draws on the CPU, and fra
 blur smoothing and Datamosh fail (they need a GPU), so install `mesa-vulkan-drivers` for the tests and run them with
 `AM_VULKAN_CPU=1` (the engine skips a software Vulkan driver otherwise) and a UTF-8 locale (`LC_ALL=C.UTF-8`; without one, file
 names outside ASCII fail). Two sound tests need a
-real sound card and one AAC test expects the bit rate of the macOS and Windows encoders; FFmpeg's own `aac` encoder, the
-only one on Linux, writes far fewer bits for the quiet test clip.
+real sound card and one AAC test expects the bit rate of the macOS and Windows encoders; the AAC encoder on Linux writes far
+fewer bits for the quiet test clip.
 
 
 ## 10. Updating the desktop apps
@@ -338,7 +345,8 @@ restart. It saves the open project, closes, replaces itself and opens again. Not
 
 | System | Installed by | What the update installs | How it is applied |
 |---|---|---|---|
-| Windows | per-user MSI | `AbsentMotion-<v>-windows-x64.msi` | a hidden PowerShell script waits for the app to exit, runs `msiexec /i ... INSTALLDIR=<current folder> /passive /norestart` (a major upgrade otherwise moves a custom install back to the default folder), then starts the launcher, found through the Uninstall entry if the old path is gone |
+| Windows | the setup (`-windows-x64-setup.exe`) | `AbsentMotion-<v>-windows-x64.ampack` | a copy of the installed `AbsentMotionSetup.exe` runs with `--update`: it unpacks and checks the new version next to the app, waits for the app to close, swaps the folders and opens the app again (`windows/README.md`) |
+| Windows, installed from an MSI (5.4.3 and older) | per-user MSI | from 5.3: `AbsentMotion-<v>-windows-x64-setup.exe`; 5.0.3 to 5.2.3: none, releases no longer carry an MSI | from 5.3 the downloaded setup runs with `--update` and moves the install off Windows Installer; 5.0.3 to 5.2.3 download the setup and open it, and the setup takes over the MSI install |
 | macOS | DMG, app in a user-writable folder | `AbsentMotion-<v>-macos-<arch>-update.zip` (the signed `.app`, made with `ditto -c -k --keepParent`) | the app is unpacked next to the installed one, checked with `codesign --verify`, then a shell script swaps the folders and runs `open` |
 | Linux, user install (`install.sh`) | `.tar.gz` | `AbsentMotion-<v>-linux-<arch>.tar.gz` | the folder `~/.local/opt/absentmotion` is swapped and `install.sh` refreshes the menu entry |
 | Linux AppImage | `.AppImage` | `AbsentMotion-<v>-linux-<arch>.AppImage` | the file is replaced in place |
@@ -362,7 +370,7 @@ java tools/UpdateSign.java manifest <version> <min-updater> <private-key-file> <
 java tools/UpdateSign.java verify <out-dir>/update-manifest.json <out-dir>/update-manifest.json.sig <public-key-file>
 ```
 
-Run `manifest` last, after every desktop file of the release is final (the MSI, both macOS update zips and both DMGs, the `.deb`s,
+Run `manifest` last, after every desktop file of the release is final (the Windows setup and `.ampack`, both macOS update zips and both DMGs, the `.deb`s,
 AppImages and tarballs; a file that is missing from the list cannot be downloaded by the app), and upload both output files with the release. Key rotation: ship an app with both public keys in `UPDATE_KEYS`,
 sign with the new key once most users have it.
 

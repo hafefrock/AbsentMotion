@@ -20,9 +20,11 @@ On a computer, Settings is a window with its pages listed on the left. There the
 
 ## Editor
 
-- **Theme.** **System default** (the default on a new install: Light or Dark, following the dark mode of your phone or computer), **Light** (a dark editor and a warm light home screen), **Dark** (dark everywhere, Home included), **Daylight** (light everywhere) or **Custom**. The first start shows **Select your theme**, and so does the first start after updating to 5.1 if you never picked a theme. **Import theme file...** loads a theme from a small file (see below). Under it, **Theme color** sets the accent color of buttons, switches and other highlights: **Default** (the theme's own color), **Blue**, **Green**, **Purple**, **Pink** or **Custom...**, which opens a color picker. **App font** sets the font of the app's menus and labels, not the text in your projects: **Default** or one of the fonts that come with the app or that you imported.
+- **Theme.** **System default** (the default on a new install: Light or Dark, following the dark mode of your phone or computer), **Light** (a dark editor and a warm light home screen), **Dark** (dark everywhere, Home included), **Daylight** (light everywhere), **Light Green** (a deep navy editor with mint green highlights and a light grey home screen) or **Custom**. The first start shows **Select your theme**, and so does the first start after updating to 5.1 if you never picked a theme. **Import theme file...** loads a theme from a small file, and **Create theme...** opens a page where you make your own theme color by color (see [Themes](@themes)). Under it, **Theme color** sets the accent color of buttons, switches and other highlights: **Default** (the theme's own color), **Blue**, **Green**, **Purple**, **Pink** or **Custom...**, which opens a color picker. **App font** sets the font of the app's menus and labels, not the text in your projects: **Default** or one of the fonts that come with the app or that you imported.
 - **New Layer Length.** How long new layers last: 1 to 10, 15, 20, 25, 30, 45 or 60 seconds. The default is 2.
 - **Vibration.** Small vibrations on the timeline for snaps, long presses and reordering. On by default.
+- **Playhead sticks to bookmarks.** Phones and tablets, off by default. Turn it on and the playhead stops on each bookmark it passes while you drag the timeline.
+- **Drag past the screen edge.** Computers (Mac and Windows), on by default. While you drag a value, such as an effect slider or the Move pad, the pointer comes back on the other side of the screen when it reaches an edge, so the value keeps changing.
 - **Transition button in preview.** Off by default. The round button that adds a transition normally sits at the bottom right of the timeline area. Turn this on to have it at the bottom left of the preview instead. See [Transitions and animations](@animations).
 - **Emoji Style.** **SYSTEM** (your phone's emoji, the default) or **ANDROID** (the emoji font that comes with the app, the same on every phone).
 
@@ -30,27 +32,22 @@ On a computer, Settings is a window with its pages listed on the left. There the
 
 ### Custom themes
 
-A theme file is a small text file in JSON format of up to 64 KB with an optional `name` and any of the colors you want to change, written as `#RRGGBB` or `#AARRGGBB`. Colors you leave out keep the AbsentMotion look. For example:
-
-```
-{"name": "Mint", "Accent": "#5BD6A4", "HomeAccent": "#1B7A4A"}
-```
-
-The color names are the editor and home screen colors: TopBar, PreviewBg, TimelineBg, Panel, PanelInset, Button, Field, FieldHi, Chosen, Well, Deepest, Line, MenuLine, KeyDigit, KeySymbol, Scrim, PressEditor, OnDark, OnDarkDim, Caption, Faint, Inactive, OnScrim, Accent, AccentLit, AccentGlow, AccentDeep, OnAccent, Cool, CoolDeep, Gold, Favorite, Warning, Bookmark, LayerBar, LayerBarStripe, TextBar, TextBarStripe, AudioBar, AudioWave, OnBar, OnAudioBar, HomeBg, Card, SheetBg, Navy, HomeAccent, OnNavy, OnNavyAccent, NavyHi, NavyLine, HomeInk, HomeMid, HomeDim, HomeFaint, HomeLine, HomePanel, HomeDrawer, SwitchOff, Thumb, MenuScrim and PressHome. One custom theme is kept at a time; importing a new file replaces it and applies it at once.
+You can make your own theme in the app with **Create theme...**, or load a theme file someone shared with **Import theme file...**. One custom theme is kept at a time; saving or importing a new one replaces it and applies it at once. [Themes](@themes) explains both, with every color name and where it shows.
 
 ## Playback and preview
 
 - **Preview Quality.** **FULL**, **HALF** or **QUARTER** (default Full): how sharp the editor preview is. Lower is faster on a slow phone and does not change exports. The same switch is in the preview strip of the editor.
 - **Graphics.** **AUTOMATIC** or **OPENGL** (default Automatic): how the app draws the preview and the export. Automatic uses Vulkan and switches to OpenGL when Vulkan cannot start. If the app closes by itself while the graphics are starting, the next start uses the other one. Choose OpenGL if the preview or exports look wrong on this phone. The line under the switch says which one is in use. With OpenGL some AI tools are left out; see [Requirements and versions](@requirements).
 - **Playback Resampling.** **LOW**, **HIGH** or **ULTRA** (default Ultra): the quality of the sound resampling, when the editor plays and when the sound is mixed for an export.
-- **Use preview copies of large videos.** On by default. For videos bigger than 1920 x 1080, or with few keyframes, the app makes a small, light copy in the background and uses it for the preview. Exports always use the original file. The copies are kept in a cache of up to 2 GB.
-- **Clear preview copies** deletes them. The row shows the space they use.
+- **Make proxies of large videos.** On by default. For videos bigger than 1920 x 1080, or with few keyframes, the app makes a small, light copy (a proxy) in the background and uses it for the preview, scrubbing and timeline thumbnails. **Create proxy** and **Remove proxy** in a video clip's menu make or delete one for any video, and **Create proxies for all videos** is in the editor's copy and paste menu. A small badge marks clips with a ready proxy, and a thin bar shows one being made. Exports always use the original file. Proxies are kept in a cache of up to 2 GB. **Proxy size** (**360P**, **540P** or **720P**, default 540p) sets the height of new proxies.
+- **Delete proxies** deletes them. The row shows the space they use.
 - **Pre-render the preview while idle.** On by default. When you pause for a moment, the app renders the frames around the playhead in the background until the memory set aside for it is full. A thin green line at the bottom of the time ruler marks the frames that are ready, and they play smoothly. A change throws away only the frames it affects. Turn it off to save battery or memory.
 
 ## Projects and media
 
 - **Show the import card in the project list.** Off by default. Adds a card with **Choose file** at the top of the project list.
 - **Bundles folder.** Where project bundles (`.absproj`) are saved. Tap it to pick a folder once; after that every bundle goes straight there. **Use the default bundles folder** goes back to Documents/AbsentMotion. You can also change it from **Save in** on the Project Bundle page in Export. If the folder can no longer be reached, a note under it says so; tap it to pick a folder again.
+- **Videos and GIFs folder** and **Sounds folder.** Where exported videos and GIFs, and exported sounds (MP3, M4A, WAV, FLAC, OGG), are saved, for example a folder your music or video player reads. Tap one to pick a folder; **Use the default folder** goes back to Movies/AbsentMotion or Music/AbsentMotion. If the folder can no longer be reached, a note under it says so and exports go to the default folder until you pick it again.
 - **Keep a copy of imported media in the project.** On by default. The photo, video or audio you add is copied inside the project, so it keeps working if the original is moved or deleted. Turn it off to save storage if you never move your files.
 - **Cut-out quality.** **Standard** or **AI background removal 2.0**: the kind of cut-out you get when you remove the background of a photo. See [AI tools](@ai-tools).
 - **Remove caption model.** Only shown after the speech model for captions has been downloaded. It shows the size of the file and deletes it; the app downloads it again if you use captions later.
@@ -62,9 +59,13 @@ The color names are the editor and home screen colors: TopBar, PreviewBg, Timeli
 
 - **Back up all projects**, **Restore from backup** and **Weekly automatic backup (projects only)** (off by default). See [Projects, backup and import](@projects).
 
+## Tools
+
+**Tools** opens **Customize tools**: tick the tools to show and drag them into order, separately for the **Tools page** and **In a project**. **Reset** brings back every tool in the usual order.
+
 ## Language
 
-The **Language** row shows the current language and opens the list of the 25 languages: English, Indonesian, Hindi, Portuguese (Brazil), Spanish (Latin America), Spanish (Spain), Filipino, Vietnamese, Thai, Malay, Arabic, Persian, Urdu, Turkish, Russian, Bengali, Japanese, Korean, Chinese (Traditional), Chinese (Simplified), French, German, Italian, Polish and Ukrainian. Picking one applies it at once. On Windows, Mac and Linux the new language is used after you restart the app.
+The **Language** row shows the current language and opens the list of the 26 languages: English, Indonesian, Hindi, Portuguese (Brazil), Spanish (Latin America), Spanish (Spain), Filipino, Vietnamese, Thai, Malay, Arabic, Persian, Urdu, Turkish, Russian, Bengali, Japanese, Korean, Chinese (Traditional), Chinese (Simplified), French, German, Italian, Polish, Dutch and Ukrainian. Picking one applies it at once. On Windows, Mac and Linux the new language is used after you restart the app.
 
 ## About, Help and other rows
 

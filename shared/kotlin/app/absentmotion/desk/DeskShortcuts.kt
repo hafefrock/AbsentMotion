@@ -22,8 +22,16 @@ import app.absentmotion.editor.duplicateChosen
 import app.absentmotion.editor.duplicateSelected
 import app.absentmotion.editor.pasteKeyframes
 import app.absentmotion.editor.pasteLayer
+import app.absentmotion.editor.canPaste
 import app.absentmotion.editor.split
+import app.absentmotion.editor.trimStart
+import app.absentmotion.editor.trimEnd
+import app.absentmotion.editor.trimChosen
+import app.absentmotion.editor.endChosenAtPlayhead
+import app.absentmotion.editor.moveClipEdges
 import app.absentmotion.editor.toggleBookmark
+import app.absentmotion.editor.skipBack
+import app.absentmotion.editor.skipForward
 import app.absentmotion.i18n.AppText
 import app.absentmotion.ui.editor.DeskDrop
 import app.absentmotion.ui.editor.DeskTimelineControls
@@ -68,6 +76,8 @@ enum class Shortcut(val group: Int, val label: Int, val defaults: List<MenuKey>,
     Paste(R.string.history_edit, R.string.desk_menu_paste_layer, listOf(cmd(Key.V))),
     Duplicate(R.string.history_edit, R.string.home_duplicate, listOf(cmd(Key.D))),
     Split(R.string.history_edit, R.string.timeline_split, listOf(cmd(Key.B))),
+    TrimStart(R.string.history_edit, R.string.a11y_trim_start, listOf(plain(Key.Q))),
+    TrimEnd(R.string.history_edit, R.string.a11y_trim_end, listOf(plain(Key.W))),
     Delete(R.string.history_edit, R.string.delete, listOf(plain(Key.Delete), plain(Key.Backspace), plain(Key.Delete, shift = true), plain(Key.Backspace, shift = true))),
     SelectAll(R.string.history_edit, R.string.menu_select_all_layers, listOf(cmd(Key.A))),
     CopyKeyframes(R.string.history_edit, R.string.desk_key_copy_keyframes, listOf(cmd(Key.C, shift = true))),
@@ -85,6 +95,8 @@ enum class Shortcut(val group: Int, val label: Int, val defaults: List<MenuKey>,
     Forward10(R.string.desk_menu_playback, R.string.desk_key_forward_10, listOf(plain(Key.DirectionRight, shift = true)), repeats = true),
     GoStart(R.string.desk_menu_playback, R.string.desk_menu_go_start, listOf(plain(Key.MoveHome), cmd(Key.MoveHome)), repeats = true),
     GoEnd(R.string.desk_menu_playback, R.string.desk_menu_go_end, listOf(plain(Key.MoveEnd), cmd(Key.MoveEnd)), repeats = true),
+    SkipBack(R.string.desk_menu_playback, R.string.play_skip_back, listOf(plain(Key.DirectionUp)), repeats = true),
+    SkipForward(R.string.desk_menu_playback, R.string.play_skip_forward, listOf(plain(Key.DirectionDown)), repeats = true),
     PreviousKeyframe(R.string.desk_menu_playback, R.string.desk_key_previous_keyframe, listOf(plain(Key.J)), repeats = true),
     NextKeyframe(R.string.desk_menu_playback, R.string.desk_key_next_keyframe, listOf(plain(Key.K)), repeats = true),
     PreviousBookmark(R.string.desk_menu_playback, R.string.desk_menu_previous_bookmark, listOf(plain(Key.DirectionLeft, alt = true), plain(Key.DirectionLeft, shift = true, alt = true)), repeats = true),
@@ -169,6 +181,8 @@ object DeskShortcuts {
             Shortcut.Forward10 -> step(10)
             Shortcut.GoStart -> { state.playing = false; state.frame = 0 }
             Shortcut.GoEnd -> { state.playing = false; state.parkAtEnd() }
+            Shortcut.SkipBack -> { state.playing = false; state.skipBack() }
+            Shortcut.SkipForward -> { state.playing = false; state.skipForward() }
             Shortcut.PreviousBookmark -> DeskJump.previous(state)
             Shortcut.NextBookmark -> DeskJump.next(state)
             Shortcut.PreviousKeyframe -> DeskJump.previousKey(state)
@@ -187,8 +201,20 @@ object DeskShortcuts {
             Shortcut.Duplicate -> if (picked) { if (MultiSelect.active) state.duplicateChosen() else state.duplicateSelected() } else return false
             Shortcut.Copy -> if (state.chosenLayers.isNotEmpty()) state.copySelected() else return false
             Shortcut.Cut -> if (state.chosenLayers.isNotEmpty()) { state.copySelected(); delete() } else return false
-            Shortcut.Paste -> state.pasteLayer()
+            Shortcut.Paste -> if (state.canPaste && app.absentmotion.platform.layerCopyOnClipboard(null)) state.pasteLayer() else app.absentmotion.ui.editor.MediaPicks.paste(state.projectId)
             Shortcut.Split -> if (picked) state.split() else return false
+            Shortcut.TrimStart -> when {
+                MultiSelect.active -> state.trimChosen(true)
+                state.selected?.let { state.timeMs < it.startTime } == true -> state.moveClipEdges(false, true)
+                state.selectedId != null -> state.trimStart()
+                else -> return false
+            }
+            Shortcut.TrimEnd -> when {
+                MultiSelect.active -> state.endChosenAtPlayhead()
+                state.selected?.let { state.sampleMs > it.endTime } == true -> state.moveClipEdges(true, true)
+                state.selectedId != null -> state.trimEnd()
+                else -> return false
+            }
             Shortcut.CopyKeyframes -> return state.copyKeyframes()
             Shortcut.PasteKeyframes -> return state.pasteKeyframes()
             Shortcut.AddKeyframe -> return state.addKeyframe()
@@ -221,12 +247,14 @@ object DeskShortcuts {
 
     internal fun decode(text: String?): Map<Shortcut, List<MenuKey>> = runCatching {
         val json = JSONObject(text ?: return emptyMap())
-        Shortcut.entries.filter { json.has(it.name) }.associateWith { action ->
+        val saved = Shortcut.entries.filter { json.has(it.name) }.associateWith { action ->
             val list = json.getJSONArray(action.name)
             (0 until list.length()).mapNotNull { i ->
                 val (code, mods) = list.getString(i).split(':').let { it[0] to it.getOrElse(1) { "" } }
                 code.toLongOrNull()?.let { MenuKey(Key(it), command = 'c' in mods, alt = 'a' in mods, shift = 's' in mods) }
             }
         }
+        val claimed = saved.values.flatten().toSet()
+        saved + Shortcut.entries.filter { it !in saved && it.defaults.any(claimed::contains) }.associateWith { it.defaults - claimed }
     }.getOrDefault(emptyMap())
 }

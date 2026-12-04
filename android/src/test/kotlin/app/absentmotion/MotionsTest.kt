@@ -19,6 +19,7 @@ import app.absentmotion.model.withAnimation
 import app.absentmotion.model.withKeyframes
 import app.absentmotion.model.withTransition
 import app.absentmotion.model.withSplit
+import app.absentmotion.model.trimmedTo
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -188,6 +189,51 @@ class MotionsTest {
         assertEquals(start.node, done.withTransition(1, 2, null, 0).scene.node)
     }
 
+    @Test fun overlapTransitionExtendsTouchingHandlesWithoutPullingFootageAcrossAGap() {
+        val touching = scene(media(1, 10000), media(2, 10000), video(1, 0, 1999, 0, 1999), video(2, 2000, 3999, 2000, 3999))
+        val joined = touching.withTransition(1, 2, TransitionKind.CrossDissolve, 500)
+        val joinedA = joined.scene.layer(1)!!
+        val joinedB = joined.scene.layer(2)!!
+        assertEquals(2249, joinedA.endTime)
+        assertEquals(1750, joinedB.startTime)
+        assertEquals(250, joinedA.motion(MotionSlot.Out)!!.extend)
+        assertEquals(250, joinedB.motion(MotionSlot.In)!!.extend)
+        assertEquals(0, joinedB.motion(MotionSlot.In)!!.shift)
+        assertNull(joined.note)
+        assertEquals(touching.node, joined.scene.withTransition(1, 2, null, 0).scene.node)
+
+        val gapped = scene(media(1, 10000), media(2, 10000), video(1, 0, 2000, 0, 2000), video(2, 4000, 6000, 4000, 6000))
+        val across = gapped.withTransition(1, 2, TransitionKind.CrossDissolve, 500)
+        val gapA = across.scene.layer(1)!!
+        val gapB = across.scene.layer(2)!!
+        assertEquals(0, gapA.startTime)
+        assertEquals(2000, gapA.endTime)
+        assertEquals("2000", gapA.node["outTime"])
+        assertEquals(0, gapA.motion(MotionSlot.Out)!!.extend)
+        assertEquals(4000, gapB.startTime)
+        assertEquals(6000, gapB.endTime)
+        assertEquals("4000", gapB.node["inTime"])
+        assertEquals(0, gapB.motion(MotionSlot.In)!!.extend)
+        assertEquals(0, gapB.motion(MotionSlot.In)!!.shift)
+        assertNull(across.note)
+        assertEquals(gapped.node, across.scene.withTransition(1, 2, null, 0).scene.node)
+    }
+
+    @Test fun removingATransitionAfterTrimmingTheClipsDoesNotTrimThemAgain() {
+        val start = scene(shape(1, 0, 2000), shape(2, 2000, 4000))
+        val joined = start.withTransition(1, 2, TransitionKind.CrossDissolve, 500).scene
+        val trimmed = joined.update(2) { it.trimmedTo(it.startTime + 1000, it.endTime) }
+        val removed = trimmed.withTransition(1, 2, null, 500).scene
+        assertEquals(2750, removed.layer(2)!!.startTime)
+        assertEquals(2250, removed.layer(1)!!.endTime)
+        assertNull(removed.layer(2)!!.motion(MotionSlot.In))
+        assertNull(removed.layer(1)!!.motion(MotionSlot.Out))
+        assertEquals(2750, trimmed.withAnimation(2, MotionSlot.In, null, 500).layer(2)!!.startTime)
+        val moved = joined.update(1) { it.movedTo(it.startTime + 1000) }.update(2) { it.movedTo(it.startTime + 1000) }.withTransition(1, 2, null, 500).scene
+        assertEquals(1000 to 3000, moved.layer(1)!!.let { it.startTime to it.endTime })
+        assertEquals(3000 to 5000, moved.layer(2)!!.let { it.startTime to it.endTime })
+    }
+
     @Test fun aTransitionLongerThanAClipIsShortened() {
         val done = scene(image(1, 0, 800), image(2, 800, 3000)).withTransition(1, 2, TransitionKind.CrossDissolve, 2000)
         assertEquals(1200, done.scene.layer(1)!!.endTime)
@@ -307,8 +353,8 @@ class MotionsTest {
             val s = start.withAnimation(1, MotionSlot.Loop, id, 500)
             val effect = s.layer(1)!!.made(MotionSlot.Loop).single()
             assertEquals(expected[id], effect["id"])
-            val timing = effect.children.first { it["name"] == if (id == "rotate") "rpm" else "frequency" }["value"]
-            assertEquals(if (id == "rotate") f(120f) else f(2f), timing)
+            val timing = effect.children.first { it["name"] == when (id) { "rotate" -> "rpm"; "wobble" -> "freq"; else -> "frequency" } }["value"]
+            assertEquals(when (id) { "rotate" -> f(120f); "wobble" -> f(4f); else -> f(2f) }, timing)
             val other = s.withAnimation(1, MotionSlot.Loop, if (id == "pulse") "wobble" else "pulse", 1000)
             assertEquals(1, other.layer(1)!!.made(MotionSlot.Loop).size)
             assertEquals(start.node, s.withAnimation(1, MotionSlot.Loop, null, 0).node)

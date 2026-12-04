@@ -23,7 +23,6 @@ import app.absentmotion.model.PropRef
 import app.absentmotion.model.Scene
 import app.absentmotion.model.nestedHostTime
 import app.absentmotion.model.nestedTime
-import app.absentmotion.model.withValueLinksFollowing
 import app.absentmotion.model.withOutlinesFollowing
 
 enum class EditorPanel(@StringRes val title: Int) {
@@ -31,13 +30,14 @@ enum class EditorPanel(@StringRes val title: Int) {
     EditShape(R.string.edit_panel_shape_options), EditText(R.string.edit_panel_edit_text),
     BorderShadow(R.string.edit_panel_frame_shadow), Blending(R.string.edit_panel_opacity_blend), Effects(R.string.edit_panel_effects), Camera(R.string.edit_panel_camera_options), Model(R.string.edit_panel_model_options), Crop(R.string.layer_tool_crop),
     Edge(R.string.cutout_edge), Light(R.string.light_options), Frame(R.string.layer_tool_frame),
+    Textures(R.string.model_textures), Pose(R.string.model_pose),
 }
 
 data class KeyTarget(val ref: PropRef, val default: String, val type: String = "float")
 
 data class KeypadField(val label: String, val value: Float, val unit: String = "", val min: Float = -Float.MAX_VALUE, val max: Float = Float.MAX_VALUE)
 
-data class KeypadRequest(val fields: List<KeypadField>, val active: Int, val onDone: (List<Float>) -> Unit)
+data class KeypadRequest(val fields: List<KeypadField>, val active: Int, val confirm: Boolean = false, val onDone: (List<Float>) -> Unit)
 
 class FullColor(val start: Int, val apply: (Int, drag: Boolean) -> Unit)
 
@@ -64,7 +64,7 @@ object Glide {
     internal fun interrupt() { if (!stepping) stop() }
 }
 
-class PointAdjust(val label: String, val move: (dx: Float, dy: Float, width: Float, height: Float) -> Unit)
+class PointAdjust(val label: String, val scene: Boolean = false, val move: (dx: Float, dy: Float, width: Float, height: Float) -> Unit)
 
 class LayerPoints(
     val points: List<app.absentmotion.model.Pt>,
@@ -75,6 +75,7 @@ class LayerPoints(
     val pick: (Int) -> Unit = {},
     val tap: ((app.absentmotion.model.Pt) -> Unit)? = null,
     val source: (app.absentmotion.model.Pt) -> app.absentmotion.model.Pt = { it },
+    val scene: Boolean = false,
     val move: (Int, app.absentmotion.model.Pt) -> Unit,
 )
 
@@ -240,6 +241,7 @@ class EditorState(
     var panel by mutableStateOf(EditorPanel.Tools)
 
     var exportOpen by mutableStateOf(false)
+    internal var tutorialAnimation by mutableStateOf<Long?>(null)
 
     var toolPage: Pair<Long?, Int> = null to 0
 
@@ -267,6 +269,11 @@ class EditorState(
     var addOpen by mutableStateOf(false)
 
     var cameraOpen by mutableStateOf(false)
+    var captionsOpen by mutableStateOf(false)
+    internal var recordOpen by mutableStateOf(false)
+    var bodyShown = false
+    var sourcePick by mutableStateOf<SourcePick?>(null)
+    var missingMedia by mutableStateOf<Set<String>>(emptySet())
 
     var drawing by mutableStateOf<DrawingMode?>(null)
 
@@ -343,6 +350,8 @@ class EditorState(
 
     val selected: Layer? get() = selectedId?.let { scene.layerAt(it, sampleMs) }
 
+    val selectedLayer: Layer? get() = selectedId?.let(scene::layer)
+
     val timeMs: Int get() = scene.frameStart(frame)
 
     val sampleMs: Int get() = scene.frameTime(frame)
@@ -398,17 +407,40 @@ class EditorState(
         if (!lookOnly) engine.setScene(scene)
     }
 
+    private var batchKey: Any? = null
+
+    fun batchEdit(block: () -> Unit) {
+        if (batchKey != null) {
+            block()
+            return
+        }
+        val startNode = root.node
+        batchKey = Any()
+        try {
+            block()
+        } finally {
+            batchKey = null
+            history.endGesture()
+            if (root.node !== startNode) {
+                val now = root
+                val xml = lazy { now.toXml() }
+                show(now, xml)
+                saver.commit(xml)
+            }
+        }
+    }
+
     fun edit(key: Any? = null, pivot: Long? = null, change: (Scene) -> Scene) {
         Glide.interrupt()
         val previous = liveRecording
         if (previous != null && (key != previous.key || pivot != previous.pivotId)) endGesture()
         val before = scene
         val direct = change(before)
-        val changed = direct.withValueLinksFollowing(before).withMattesFollowing(before).withOutlinesFollowing(before)
+        val changed = direct.withMattesFollowing(before).withOutlinesFollowing(before).withFacePathsFollowing().withStabPathsFollowing()
         if (direct.node !== before.node) lockRefusal(before, direct, groupPath.indices.any { root.focused(groupPath.take(it))?.layer(groupPath[it])?.locked == true })?.let { return hint(it) }
         if (playing) {
             val recording = liveRecording ?: LiveRecording(before, key, settings.overwriteRecording, pivot, ::normalizedPoint)
-            val fresh = if (key == null) emptySet() else direct.layers.filter { before.layer(it.id)?.node?.let { old -> old !== it.node && old != it.node } == true }.map { it.id }.toSet()
+            val fresh = if (key == null) emptySet() else before.layers.associateBy { it.id }.let { was -> direct.layers.filter { was[it.id]?.node?.let { old -> old !== it.node && old != it.node } == true }.map { it.id }.toSet() }
             if (recording.capture(before, changed, frame, fresh)) {
                 liveRecording = recording
                 record(recording.render(changed, false))
@@ -422,7 +454,7 @@ class EditorState(
             edit(key, pivot, change)
             return
         }
-        history.edit(key, root.withFocused(groupPath, changed))
+        history.edit(batchKey ?: key, root.withFocused(groupPath, changed))
     }
 
     var typing: (() -> Unit)? = null
@@ -469,7 +501,7 @@ class EditorState(
 
     val gestureOpen: Boolean get() = history.gesturing
 
-    fun amend(next: Scene) = history.amend(root.withFocused(groupPath, next.withValueLinksFollowing(scene).withMattesFollowing(scene).withOutlinesFollowing(scene)))
+    fun amend(next: Scene) = history.amend(root.withFocused(groupPath, next.withMattesFollowing(scene).withOutlinesFollowing(scene)))
 
     internal fun forgetEdit(after: Scene?): Boolean = after != null && scene.node === after.node && history.forget(root)
 
@@ -479,7 +511,7 @@ class EditorState(
 
     private fun record(next: Scene) {
         val before = scene
-        history.edit(recordingKey, root.withFocused(groupPath, next.withValueLinksFollowing(before).withMattesFollowing(before).withOutlinesFollowing(before)), R.string.history_record_keyframes)
+        history.edit(recordingKey, root.withFocused(groupPath, next.withMattesFollowing(before).withOutlinesFollowing(before)), R.string.history_record_keyframes)
     }
 
     private fun recordFrames(first: Int, last: Int) {
@@ -513,6 +545,12 @@ class EditorState(
     fun hint(@StringRes text: Int) {
         if (historyNotes.lastOrNull()?.let { it.faint && it.text == txt(text) } == true) return
         showNote(HistoryNote(++historyNoteCount, txt(text), faint = true))
+    }
+
+    fun jumpedFrom(from: Int) {
+        if (app.absentmotion.ui.adaptive.deskLayout || kotlin.math.abs(playheadFrame - from) < scene.fps * 3) return
+        historyNotes.removeAll { it.back != null }
+        showNote(HistoryNote(++historyNoteCount, txt(R.string.play_jump_back, app.absentmotion.ui.editor.TimelineMath.timecode(from, scene.fps)), back = from))
     }
 
     private fun showNote(note: HistoryNote) {
@@ -555,6 +593,7 @@ class EditorState(
         }
         val kept = if (groupPath.size < oldPath.size) frameAfterLeaving(oldRoot, oldPath, previous, now, frame) else keptFrame(previous, now, frame)
         if (kept != frame) frame = kept
+        if (batchKey != null) return
         if (!save) {
             if (drafted == null) Choreographer.getInstance().postFrameCallback(sendDraft)
             drafted = next
@@ -673,3 +712,5 @@ internal class EditHistory(private val current: () -> Scene, private val show: (
         const val MAX_UNDO = 200
     }
 }
+
+class SourcePick(val usable: Set<Long>, val done: (List<Long>?) -> Unit)

@@ -288,22 +288,6 @@ class DeskParityRoundTest {
         }
     }
 
-    @Test fun missingGoogleFontsAreOffered() {
-        prepare("fonts")
-        System.setProperty("am.fontOffer", "on")
-        session(1280, 800) { app ->
-            openEditor(app, "text.xml")
-            waitUntil(timeoutMillis = 20_000) { app.fontOffer != null }
-            settle()
-            onNodeWithText(text(R.string.desk_fonts_missing_title)).assertExists()
-            shot("fonts-offer")
-            onNodeWithText(text(R.string.update_not_now)).performClick()
-            settle()
-            assertNull(app.fontOffer)
-            onNodeWithText(text(R.string.desk_fonts_missing_title)).assertDoesNotExist()
-        }
-    }
-
     @Test fun filesFromTheSystemOpenOrImport() {
         prepare("open-with")
         val sceneFile = File("build/open-with-files/sample.xml").also { it.parentFile.mkdirs(); it.writeText(repo.resolve("testdata/scenes/styles.xml").readText().replace("\"testdata/", "\"" + repo.resolve("testdata").toURI().toString().replaceFirst("file:/", "file:///") + "/")) }
@@ -613,7 +597,9 @@ class DeskParityRoundTest {
             settle(600)
             onNode(hasText("30º") and hasClickAction()).performMouseInput { click() }
             settle()
-            assertNull(editor.keypad)
+            assertNotNull(editor.keypad)
+            runOnIdle { editor.keypad = null }
+            settle()
             onNode(hasText("30º") and hasClickAction()).performMouseInput { doubleClick() }
             settle()
             assertNotNull(editor.keypad)
@@ -799,6 +785,33 @@ class DeskParityRoundTest {
             editor.undo()
             assertEquals(scaleBefore, editor.scene.layer(layer.id)!!.scale[0], 0.001f)
             assertEquals(undoBefore, editor.canUndo)
+        }
+    }
+
+    @Test fun basicControlsSwitchTheMovePadToThePivotLikeThePhone() {
+        prepare("pivot-basic")
+        session(1280, 800) { app ->
+            val editor = openEditor(app, "styles.xml")
+            runOnIdle { editor.settings.basicTransform = true; editor.selectedId = editor.scene.layers.last().id; editor.panel = EditorPanel.MoveTransform }
+            settle(600)
+            onNodeWithText(text(R.string.transform_double_click_pivot)).assertExists()
+            shot("pivot-1-move-pad")
+            onNodeWithText(text(R.string.drag_here_to_move_the_layer)).performMouseInput { doubleClick() }
+            settle(600)
+            onNodeWithText(text(R.string.drag_here_to_move_the_pivot)).assertExists()
+            shot("pivot-2-after-double-click")
+            onNode(hasContentDescription(text(R.string.effects_more)) and hasClickAction() and hasAnySibling(hasContentDescription(text(R.string.a11y_easing)))).performClick()
+            settle(600)
+            onNodeWithText(text(R.string.transform_advanced_controls)).assertExists()
+            val pivot = onAllNodesWithText(text(R.string.a11y_tab_pivot))
+            assertEquals(2, pivot.fetchSemanticsNodes().size)
+            shot("pivot-3-menu")
+            pivot.filter(hasClickAction() and isSelectable().not()).onFirst().performClick()
+            settle(600)
+            onNodeWithText(text(R.string.drag_here_to_move_the_layer)).assertExists()
+            runOnIdle { editor.settings.basicTransform = false }
+            settle(600)
+            onNodeWithText(text(R.string.transform_double_click_pivot)).assertDoesNotExist()
         }
     }
 }

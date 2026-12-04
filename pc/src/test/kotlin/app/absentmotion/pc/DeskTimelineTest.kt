@@ -281,6 +281,63 @@ class DeskTimelineTest {
         app.engine.close()
     }
 
+    @Test fun draggingThePlayheadPastAnEdgeScrollsTheTimeline() {
+        System.setProperty("am.data", File("build/timeline-edge-data").absolutePath)
+        val app = DeskAppState()
+        val id = app.store.create(Scene.parse(File("../testdata/scenes/styles.xml").readText()))
+        val state = runBlocking { app.openNow(id)!! }
+        runSkikoComposeUiTest(size = Size(1280f, 400f)) {
+            setContent {
+                CompositionLocalProvider(LocalWide provides true) {
+                    Box(Modifier.fillMaxSize().background(Am.TimelineBg)) { Timeline(state, Modifier.fillMaxSize()) }
+                }
+            }
+            runOnIdle { state.timelineZoom = 1000f }
+            waitForIdle()
+            val rightEdge = DeskDrop.frameAt(Offset(1275f, 100f))!!
+            mainClock.autoAdvance = false
+            onRoot().performMouseInput { moveTo(Offset(400f, 8f)); press(); moveTo(Offset(1275f, 8f)) }
+            mainClock.advanceTimeBy(1000)
+            val pushed = state.frame
+            assertTrue("the playhead $pushed went past the edge frame $rightEdge", pushed > rightEdge + 10)
+            assertTrue(DeskDrop.frameAt(Offset(400f, 100f))!! > 10)
+            onRoot().performMouseInput { moveTo(Offset(185f, 8f)) }
+            mainClock.advanceTimeBy(1000)
+            assertTrue("the playhead went back ${state.frame} < $pushed", state.frame < pushed - 10)
+            onRoot().performMouseInput { release() }
+            mainClock.autoAdvance = true
+            val stopped = runOnIdle { state.frame }
+            mainClock.advanceTimeBy(500)
+            runOnIdle { assertEquals(stopped, state.frame) }
+        }
+        app.engine.close()
+    }
+
+    @Test fun holdingThePlayheadAtAnEdgeSpeedsUpSoLongProjectsAreQuickToCross() {
+        System.setProperty("am.data", File("build/timeline-edge-hold-data").absolutePath)
+        val app = DeskAppState()
+        val id = app.store.create(Scene.parse(File("../testdata/scenes/styles.xml").readText().replace("totalTime=\"2999\"", "totalTime=\"120000\"")))
+        val state = runBlocking { app.openNow(id)!! }
+        runSkikoComposeUiTest(size = Size(1280f, 400f)) {
+            setContent {
+                CompositionLocalProvider(LocalWide provides true) {
+                    Box(Modifier.fillMaxSize().background(Am.TimelineBg)) { Timeline(state, Modifier.fillMaxSize()) }
+                }
+            }
+            runOnIdle { state.timelineZoom = 1000f; state.frame = state.scene.lastFrame }
+            waitForIdle()
+            val start = state.frame
+            mainClock.autoAdvance = false
+            onRoot().performMouseInput { moveTo(Offset(1000f, 8f)); press(); moveTo(Offset(60f, 8f)) }
+            mainClock.advanceTimeBy(3000)
+            val back = (start - state.frame) / state.scene.fps
+            onRoot().performMouseInput { release() }
+            mainClock.autoAdvance = true
+            assertTrue("three seconds at the edge went back $back s", back >= 10)
+        }
+        app.engine.close()
+    }
+
     @Test fun dragAndMenuScreenshots() {
         System.setProperty("am.data", File("build/timeline-drag-data").absolutePath)
         val app = DeskAppState()

@@ -6,7 +6,7 @@ summary: Auto captions, background removal, noise reduction, AI Enhance and AI S
 ---
 Everything in this page **runs on your device**. Your photos, videos and sound are never uploaded. The only downloads are listed in the table at the end.
 
-The AI tools are in three places: the **AI** category of the Effects Library (**Remove Background**, **Remove Background (video)**, **Reduce Noise** and **Enhance**), the **Captions** button of the Add menu, and **AI Smooth**, one of the smoothing methods in a clip's **Smooth** tool and on the Export screen. For an audio or video clip, **AI > Auto captions** captions just that clip. Audio clips also have **AI > Reduce Noise**. A tool that does not fit the selected layer is grayed with a note such as "Select an image layer". One AI job runs at a time, with a progress bar and a **Cancel** button.
+The AI tools are in three places: the **AI** category of the Effects Library (**Remove Background**, **Remove Background (video)**, **Reduce Noise**, **Enhance** and **Remove Object**), the **Captions** button of the Add menu, and **AI Smooth**, one of the smoothing methods in a clip's **Smooth** tool and on the Export screen. For an audio or video clip, **AI > Auto captions** captions just that clip. Audio clips also have **AI > Reduce Noise**. A tool that does not fit the selected layer is grayed with a note such as "Select an image layer". One AI job runs at a time, with a progress bar and a **Cancel** button.
 
 ## Auto captions
 
@@ -23,7 +23,7 @@ Auto captions turns speech into text layers that appear in time with the voice.
 | **Source** | **Whole project**, or one audio or video layer from the list, shown by name |
 | **Language** | **Auto** (the speech decides the language) or **English** |
 | **Words per caption** | A slider from 1 to 10 (default 4) |
-| **Speech model** | **Standard** (about 60 MB, the default) or **Higher precision** (about 82 MB) |
+| **Speech model** | **Standard** (about 264 MB, the default) or **Higher precision** (about 874 MB) |
 | **Appearance** | Folded at first. Tap it to show the five rows below |
 | **Font** | Opens the font browser |
 | **Size** | 50 to 200 % (default 100 %) |
@@ -33,13 +33,17 @@ Auto captions turns speech into text layers that appear in time with the voice.
 
 The sample caption in the middle of the sheet shows the look you choose, including its position.
 
-The first time, the app asks before downloading a speech model. **Standard** is about 60 MB. The optional **Higher precision** model is about 82 MB. Both support multiple languages and stay below 100 MB. Downloads come from the Whisper model repository on Hugging Face and are checked before use. Recognition then runs offline on your device. **Settings > Remove caption model** removes downloaded caption models.
+The first time, the app asks before downloading a speech model. **Standard** (Whisper small) is about 264 MB. The optional **Higher precision** model (Whisper large-v3 turbo) is about 874 MB; it is the most accurate and takes longer. Both support multiple languages. Downloads come from the Whisper model repository on Hugging Face and are checked before use. Recognition then runs offline on your device. **Settings > Remove caption model** removes downloaded caption models, older ones included.
 
 While captions are generated, the setup controls disappear. The centre shows the current stage, progress and estimated time remaining; **Cancel** is the only action. The estimate appears after enough work has completed and may change. Long recordings are processed in ten-minute parts.
 
-The result is one text layer per caption, in time with the speech and selected together so that you can restyle them. Each caption starts on time, when its first word is spoken. A caption ends at a long pause, sentence end, three seconds or the word limit. For a clip, caption timing follows its position in the project.
+The result is one text layer per caption, in time with the speech and selected together so that you can restyle them. Each caption starts on time, when its first word is spoken, and ends shortly after its last word. Captions break at sentence ends, commas and pauses; a longer phrase is split into even parts that stay within the word limit and three seconds. Lines the model makes up over music, such as a lone "Thank you.", and lines it repeats by mistake are left out. For a clip, caption timing follows its position in the project.
 
 If there is no sound the app says "There is no sound to caption", and if no speech is found, "No speech was found".
+
+### Import SRT
+
+If you already have subtitles, tap **Import SRT** next to **Generate** and pick a `.srt` file. Each subtitle becomes a caption layer with the look chosen under **Appearance**, made the same way as Auto captions; no model is downloaded. Formatting such as italics, bold and colours is dropped, and a subtitle with two lines stays on two lines. Subtitles that overlap show together while they overlap. The times are project times; with a clip as the **Source** (or when you open the sheet from a clip), they are times in that clip's video or sound, so they follow its trims and speed. Subtitles after the end of the project, or of the clip, are left out, and one that runs past the end is cut there. A file without subtitles says "No captions found in the file".
 
 ## Remove Background
 
@@ -76,6 +80,8 @@ Select a sound clip and tap **AI** in the tool grid (or **Reduce Noise** in the 
 - **Wind and rumble**: "Cuts low rumble and wind, then cleans up the rest."
 - **Music or mixed sound**: "A gentle clean-up that keeps more of the original."
 
+**Amount** sets how much of the noise is taken out; lower it to keep a little of the room sound. The first time, the button says **Download and start** and the noise model (about 4.1 MB) is downloaded once; if it cannot be downloaded, the built-in noise reduction is used.
+
 Tap **Start**. The cleaned sound is saved as a new audio file for the clip, in mono, and the original stays untouched: the clip's effect list shows a **Reduce Noise** row with an AI badge and a button to bring back the original. For a video, use **Extract Audio** first and then clean the new audio layer.
 
 ## Enhance (video)
@@ -108,6 +114,23 @@ On computers, image enhancement also offers **Standard** and **Max** quality, wi
 
 Tap **Start** and use **Cancel** to stop a job. The comparison opens when enhancement finishes. Drag anywhere across the image to move the divider: the original is on the left and the enhanced result is on the right. Move it to either edge to see one image completely. In the editor, **Compare** on the Enhance row opens it again; the row's restore button brings back the original, and Undo works. In the Home tool, tap **Save** to keep the result.
 
+## Remove Object
+
+Select an image or video layer and choose **AI > Remove Object**. The dialog shows the picture (for a video, its first frame).
+
+- **Tap**: tap the person or thing to remove. The app finds its outline and shows it in red. Tap more things to add them, and tap a dot again to take it back.
+- **Brush**: paint over what to remove, such as a logo, text or a shadow.
+- **Grow** makes the area a little bigger, so edges and soft shadows go too.
+- **Clear** starts the selection again.
+
+Choose **Light** (fast and good for small things, about 15 MB) or **Strong** (the best fill for big areas such as a whole person, slower, about 98 MB). Each model is downloaded once, after the dialog has shown its size. Tap **Start** (or **Download and start** the first time).
+
+The app fills the area with background that matches the rest of the picture and replaces the layer's picture with the result. The original is kept: the effect list shows a **Remove Object** row with an AI badge and a button that brings the original back, and **Undo** works. To remove something else too, choose **Remove Object** again.
+
+For a video, every frame is processed and saved as a new video for the clip, with its sound. Tapped people and things are followed from frame to frame; brushed areas stay in place. When the camera stands still, background seen in other frames is used first, so the filled area stays steady and only parts that are never visible are made up. When the camera moves, each frame is filled on its own and the filled area can flicker a little. A clip can be up to five minutes, and **Light** suits videos best.
+
+On a Mac with macOS 14 or later, tapping uses the Mac's own subject finder. Elsewhere the app's background removal model finds the outline (about 3 MB, downloaded once).
+
 ## AI Smooth
 
 **AI Smooth** draws in-between frames with an AI model. It copes with fast motion and with edges that appear or disappear better than **Optical flow**, but it is much slower. Choose it as the method in a clip's **Smooth** tool (see [Photos, video and speed](@media)) or as the **Frame Interpolation** method when you export (see [Export](@export)).
@@ -126,13 +149,14 @@ Each level has its own model, downloaded once (about 11 MB) after the app has sh
 
 | Item | When | Size | From |
 |---|---|---|---|
-| Speech model for captions | After you confirm the download | about 60 MB Standard, or 82 MB Higher precision | Hugging Face |
+| Speech model for captions | After you confirm the download | about 264 MB Standard, or 874 MB Higher precision | Hugging Face |
 | Background removal model | The first time you remove a background | about 3 MB | this project's GitHub releases |
-| Noise reduction | Never: it is inside the app | | |
+| Noise reduction model | The first time you reduce noise, after you tap Download and start | about 4.1 MB | this project's GitHub releases |
 | AI Enhance models | The first time you use Enhance, after you tap Download and start | about 2.4 MB (cartoon 1.3 MB, film grain 2.4 MB more) | this project's GitHub releases |
 | AI Enhance Max models | The first time you choose Max for an image, computers only | about 32 MB Realistic or 8.6 MB Anime and cartoon | this project's GitHub releases |
 | AI background removal 2.0 | The first time you remove a background with AI background removal 2.0 | about 62 MB | this project's GitHub releases |
 | AI Smooth models | The first time you use AI Smooth at a level | about 11 MB per level | GitHub (the rife-ncnn-vulkan project) |
+| Remove Object models | The first time you use Remove Object, after you tap Download and start | about 15 MB Light or 98 MB Strong | this project's GitHub releases |
 | Sharpen faces | Never: it uses Android's own face finder | | |
 
 Every model is checked against a fixed fingerprint (SHA-256) before it is used; a damaged file is deleted and downloaded again. Nothing else is downloaded for AI. The [Privacy](@privacy) page lists every use of the internet.

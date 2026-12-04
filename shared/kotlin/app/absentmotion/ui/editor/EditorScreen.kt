@@ -1,6 +1,8 @@
 package app.absentmotion.ui.editor
 
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collectLatest
+import app.absentmotion.media.videoUris
 import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.platform.Log
 import app.absentmotion.platform.BackHandler
@@ -17,15 +19,17 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.key
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -46,6 +50,7 @@ import app.absentmotion.editor.EditorPanel
 import app.absentmotion.editor.EditorState
 import app.absentmotion.editor.MultiSelect
 import app.absentmotion.editor.stepBack
+import app.absentmotion.editor.ungroupQuestion
 import app.absentmotion.editor.ungroupSelected
 import app.absentmotion.ui.editor.panels.FullColorPicker
 import app.absentmotion.ui.theme.Am
@@ -57,6 +62,7 @@ import app.absentmotion.ui.theme.enterFade
 import app.absentmotion.ui.theme.presence
 import app.absentmotion.editor.FullColor
 import androidx.compose.runtime.remember
+import app.absentmotion.model.mediaUris
 import androidx.compose.ui.res.stringResource
 import app.absentmotion.R
 import app.absentmotion.ui.tutorial.tutorialGuard
@@ -67,12 +73,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
+import app.absentmotion.ui.home.DialogPill
 
 internal val LocalEditorScope = staticCompositionLocalOf<CoroutineScope> { error("outside the editor") }
 
 @Composable
 fun EditorScreen(state: EditorState, onExit: () -> Unit) {
     val scope = rememberCoroutineScope()
+    LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { state.project }.collectLatest { project ->
+            app.absentmotion.media.VideoProxies.inUse(state, withContext(kotlinx.coroutines.Dispatchers.Default) { project.videoUris() })
+        }
+    }
+    DisposableEffect(state) { onDispose { app.absentmotion.media.VideoProxies.inUse(state, emptySet()) } }
     CompositionLocalProvider(LocalEditorScope provides scope, LocalDeskEditor provides deskLayout) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope {
@@ -93,6 +106,9 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             val color = remember { arrayOfNulls<FullColor>(1) }.also { if (state.fullColor != null) it[0] = state.fullColor }[0]
             Presence(state.fullColor != null) { color?.let { PhoneScreen(onDismiss = { state.endGesture(); state.fullColor = null }, title = stringResource(R.string.color), onConfirm = { state.endGesture(); state.fullColor = null }) { Box(Modifier.fillMaxSize().presence(rise = 16.dp)) { FullColorPicker(state, it) } } } }
             if (state.cameraOpen) EditorCamera(state, scope)
+            if (state.captionsOpen) CaptionsSheet(state) { state.captionsOpen = false }
+            if (state.recordOpen) RecordSheet(state, { state.recordOpen = false })
+            if (deskLayout) SourcePickBar(state, Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 560.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
         }
     }
 }
@@ -128,30 +144,31 @@ private fun EditorBody(state: EditorState, onExit: () -> Unit) {
     if (state.easingHint) AlertDialog(
         onDismissRequest = { state.easingHint = false }, title = { Text(stringResource(if (state.easingBetween) R.string.easing_between_title else R.string.add_keyframes_first)) },
         text = { Text(stringResource(if (state.easingBetween) R.string.easing_between_text else R.string.easing_needs_at_least_two_keyframes)) },
-        confirmButton = { TextButton({ state.easingHint = false }) { Text(stringResource(R.string.ok), color = Am.Accent) } },
+        confirmButton = { DialogPill(stringResource(R.string.ok)) { state.easingHint = false } },
         containerColor = Am.Field, titleContentColor = Am.OnDark, textContentColor = Am.OnDark,
     )
     if (state.ungroupAsk) androidx.compose.material3.AlertDialog(
         onDismissRequest = { state.ungroupAsk = false },
-        text = { Text(stringResource(R.string.ungroup_loses_style), color = Am.OnDark) },
-        confirmButton = { androidx.compose.material3.TextButton({ state.ungroupAsk = false; state.ungroupSelected() }) { Text(stringResource(R.string.layer_tool_ungroup), color = Am.Accent) } },
-        dismissButton = { androidx.compose.material3.TextButton({ state.ungroupAsk = false }) { Text(stringResource(R.string.cancel), color = Am.Accent) } },
+        text = { Text(stringResource(state.scene.ungroupQuestion(state.selectedId)), color = Am.OnDark) },
+        confirmButton = { DialogPill(stringResource(R.string.layer_tool_ungroup)) { state.ungroupAsk = false; state.ungroupSelected() } },
+        dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, editor = true) { state.ungroupAsk = false } },
         containerColor = Am.Field,
     )
     state.pointsAsk?.let { go ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { state.pointsAsk = null },
             text = { Text(stringResource(R.string.shape_points_lose_animation), color = Am.OnDark) },
-            confirmButton = { androidx.compose.material3.TextButton({ state.pointsAsk = null; go() }) { Text(stringResource(R.string.action_continue), color = Am.Accent) } },
-            dismissButton = { androidx.compose.material3.TextButton({ state.pointsAsk = null }) { Text(stringResource(R.string.cancel), color = Am.Accent) } },
+            confirmButton = { DialogPill(stringResource(R.string.action_continue)) { state.pointsAsk = null; go() } },
+            dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false, editor = true) { state.pointsAsk = null } },
             containerColor = Am.Field,
         )
     }
+    MissingMediaCheck(state)
     if (deskLayout) {
         if (app.absentmotion.platform.PlatformFeatures.desktop) DeskWorkspace(state, onExit, addLibrary)
         else Column(Modifier.fillMaxSize().background(Am.TopBar).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) {
             androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                DeskTopBar(state, onExit) {}
+                DeskTopBar(state, onExit, app.absentmotion.desk.LocalDeskMenu.current)
             }
             Box(Modifier.fillMaxWidth().weight(1f)) { DeskWorkspace(state, onExit, addLibrary) }
         }
@@ -186,6 +203,10 @@ internal fun EditorTools(state: EditorState, scope: kotlinx.coroutines.Coroutine
                 3 -> app.absentmotion.ui.home.TrimScreen { close() }
                 4 -> app.absentmotion.ui.home.ExtractAudioScreen { close() }
                 5 -> app.absentmotion.ui.home.GifScreen { close() }
+                6 -> app.absentmotion.ui.home.EnhanceImageScreen { close() }
+                7 -> app.absentmotion.ui.home.SendScreen(state.store, state.projectId) { close() }
+                8 -> app.absentmotion.ui.home.ConvertImageScreen { close() }
+                9 -> app.absentmotion.ui.home.MergeScreen { close() }
             }
         }
     }
@@ -207,8 +228,10 @@ private fun SlideOver(open: Boolean, content: @Composable () -> Unit) {
 private fun PhoneEditorBody(state: EditorState, onExit: () -> Unit, addLibrary: AddLibrary) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Am.TopBar).systemBarsPadding().displayCutoutPadding().imePadding()) {
             val available = maxHeight
+            val shown = remember { state.bodyShown }
+            SideEffect { state.bodyShown = true }
             Column(Modifier.fillMaxSize()) {
-                EditorTopBar(state, onExit, Modifier.fillMaxWidth().height(42.dp).enterFade().tutorialGuard(any = true))
+                EditorTopBar(state, onExit, Modifier.fillMaxWidth().height(42.dp).enterFade(skip = shown).tutorialGuard(any = true))
                 Box(Modifier.fillMaxWidth().weight(1f).tutorialTarget("preview")) {
                     Preview(state, Modifier.fillMaxSize())
                     (state.drawing as? app.absentmotion.editor.PointMode)?.let { PointOverlay(state, it, Modifier.fillMaxSize()) }
@@ -217,7 +240,7 @@ private fun PhoneEditorBody(state: EditorState, onExit: () -> Unit, addLibrary: 
                     if (state.settings.transitionInPreview) TransitionButton(state, Modifier.align(Alignment.BottomStart).padding(12.dp).tutorialTarget("transition"))
                     HistoryNotes(state, Modifier.align(Alignment.BottomCenter))
                 }
-                Box(Modifier.fillMaxWidth().height(46.dp).enterFade().tutorialTarget("playbar")) {
+                Box(Modifier.fillMaxWidth().height(46.dp).enterFade(skip = shown).tutorialTarget("playbar")) {
                     PlayBar(state, Modifier.fillMaxSize().tutorialGuard(any = true))
                     LevelMeter(state, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.1.dp))
                 }
@@ -226,7 +249,7 @@ private fun PhoneEditorBody(state: EditorState, onExit: () -> Unit, addLibrary: 
                 val lower = lowerPanelHeight(available, wanted)
                 val scroll = androidx.compose.foundation.rememberScrollState()
                 LaunchedEffect(scroll) { androidx.compose.runtime.snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) } }
-                Box(Modifier.fillMaxWidth().height(lower).enterFade().background(Am.TimelineBg).tutorialTarget("timeline").verticalScroll(scroll, enabled = lower < wanted)) {
+                Box(Modifier.fillMaxWidth().height(lower).enterFade(skip = shown).background(Am.TimelineBg).tutorialTarget("timeline").verticalScroll(scroll, enabled = lower < wanted)) {
                     Box(Modifier.fillMaxWidth().height(wanted)) {
                         Timeline(state, Modifier.fillMaxSize())
                         LowerPanels(state, addLibrary)
@@ -246,6 +269,7 @@ private val MinLower = 140.dp
 internal fun LowerPanels(state: EditorState, addLibrary: AddLibrary, top: Boolean = false, transitionHere: Boolean = true) {
     Swap(
         when {
+            state.sourcePick != null -> "pick"
             state.drawing is app.absentmotion.editor.PointMode -> "points"
             state.addOpen -> "add"
             MultiSelect.active -> "multi"
@@ -258,6 +282,7 @@ internal fun LowerPanels(state: EditorState, addLibrary: AddLibrary, top: Boolea
         val lower = Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth().pointerInput(Unit) {}.tutorialGuard(any = true)
         val tall = top && !state.easingOpen && (state.panel == EditorPanel.Blending || state.panel == EditorPanel.Effects || state.panel == EditorPanel.MoveTransform)
         when {
+            state.sourcePick != null -> SourcePickBar(state, lower)
             state.drawing is app.absentmotion.editor.PointMode -> Box(lower.height(PanelHeight).background(Am.Panel).tutorialTarget("panel")) { (state.drawing as? app.absentmotion.editor.PointMode)?.let { PointPanel(state, it) } }
             state.addOpen -> AddPopup(state, lower.height(AddPopupHeight).tutorialTarget("add_panel"), addLibrary)
             MultiSelect.active -> MultiBar(state, lower.height(48.dp))
@@ -285,7 +310,7 @@ private fun Playback(state: EditorState) {
     LaunchedEffect(state.countInRemaining) {
         if (state.countInRemaining > 0) { kotlinx.coroutines.delay(1000); state.countInStep() }
     }
-    LaunchedEffect(state.playing, state.settings.playbackSpeed) {
+    LaunchedEffect(state.playing) {
         if (!state.playing) return@LaunchedEffect
         if (state.frame >= state.scene.lastFrame) state.frame = 0
         state.engine.timing()
@@ -294,18 +319,22 @@ private fun Playback(state: EditorState) {
         try {
             var startFrame = state.frame
             var startMs = state.scene.frameStart(startFrame)
-            val speed = state.settings.playbackSpeed
-            var audible = speed == 4 && audio?.play(startMs.toDouble()) == true
+            var speed = state.settings.playbackSpeed
+            var audible = audio?.play(startMs.toDouble(), speed / 4.0) == true
             var startNanos = withFrameNanos { it }
             var shown = startFrame
             while (state.playing) {
                 val now = withFrameNanos { it }
                 if (audible && audio?.interrupted == true) { state.playing = false; break }
+                if (state.settings.playbackSpeed != speed) {
+                    speed = state.settings.playbackSpeed
+                    if (audible) audio?.changeSpeed(speed / 4.0) else { startFrame = state.frame; startNanos = now }
+                }
                 if (state.frame != shown) {
                     startFrame = state.frame
                     startMs = state.scene.frameStart(startFrame)
                     startNanos = now
-                    audible = speed == 4 && audio?.play(startMs.toDouble()) == true
+                    audible = audio?.play(startMs.toDouble(), speed / 4.0) == true
                 }
                 val fps = state.scene.fps
                 val frame = if (audible) {
@@ -319,7 +348,7 @@ private fun Playback(state: EditorState) {
                         startFrame = 0
                         startMs = state.scene.frameStart(0)
                         startNanos = now
-                        audible = speed == 4 && audio?.play(startMs.toDouble()) == true
+                        audible = audio?.play(startMs.toDouble(), speed / 4.0) == true
                         state.frame = 0
                     } else {
                         state.parkAtEnd()
@@ -340,3 +369,26 @@ private fun Playback(state: EditorState) {
 
 internal fun previewFrameOffset(elapsedNanos: Long, fps: Int, speed: Int): Int =
     ((elapsedNanos.toDouble() * fps * speed / 4.0 + 250_000_000.0) / 1_000_000_000.0).toInt()
+
+@Composable
+private fun MissingMediaCheck(state: EditorState) {
+    val context = LocalContext.current
+    var names by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(state) {
+        val scene = state.scene
+        val gone = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            scene.node.mediaUris().filterTo(HashSet()) { uri ->
+                runCatching { context.contentResolver.openAssetFileDescriptor(app.absentmotion.platform.Uri.parse(uri), "r")?.close() == null }.getOrDefault(true)
+            }
+        }
+        state.missingMedia = gone
+        names = gone.map { scene.media(it)?.filename?.ifEmpty { null } ?: it.substringAfterLast('/') }.sorted()
+    }
+    if (names.isNotEmpty()) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { names = emptyList() },
+        title = { Text(stringResource(R.string.export_missing_title), color = Am.OnDark) },
+        text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { Text(stringResource(R.string.editor_missing_media, names.joinToString("\n")), color = Am.OnDark) } },
+        confirmButton = { DialogPill(stringResource(R.string.ok)) { names = emptyList() } },
+        containerColor = Am.Field,
+    )
+}

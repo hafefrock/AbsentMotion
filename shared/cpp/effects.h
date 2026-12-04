@@ -31,12 +31,13 @@ public:
     bool spills(const Layer& layer, double timeMs) const;
     bool wraps(const Layer& layer) const;
     bool behind(const Layer& layer) const;
+    float reach(const Layer& layer, double timeMs) const;
     bool steady(const Layer& layer, float from, float to) const;
     bool grabs(const std::vector<Layer>& layers) const;
     bool turnCorners(const Layer& layer, double timeMs, SkPoint corners[4]) const;
     bool draw(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& area, const SkMatrix& placed,
               const std::function<void(SkCanvas*)>& source, const std::function<void(SkCanvas*)>& below, const Grab& grab = nullptr,
-              const Upload& upload = nullptr) const;
+              const Upload& upload = nullptr, float sourceInset = 0) const;
     void forgetHeld();
 
 private:
@@ -46,11 +47,22 @@ private:
         SkIRect taken = SkIRect::MakeEmpty(), subset = SkIRect::MakeEmpty();
         sk_sp<SkImage> image;
     };
+    struct Pass {
+        std::string target, blur, when;
+        sk_sp<SkRuntimeEffect> shader;
+        float above = 0;
+        int downsample = 1;
+    };
     struct Definition {
         sk_sp<SkRuntimeEffect> shader;
+        std::vector<Pass> passes;
+        std::map<std::string, sk_sp<SkImage>> images;
+        std::string repeat, when;
+        float above = 0;
         bool blurred = false;
         bool brightPass = false;
         bool plainBlur = false;
+        bool wide = false;
         bool backdrop = false;
         bool below = false;
         bool extent = false;
@@ -71,7 +83,9 @@ private:
     bool mayDiffuse(const LayerEffect& e, const Definition* d) const;
     sk_sp<SkImageFilter> chain(const Scene& scene, const Layer& layer, double timeMs, const SkRect& area, const SkRect& seen,
                                const SkRect& drawn, const SkMatrix& placed, sk_sp<SkImageFilter> content, sk_sp<SkImageFilter> below,
-                               int before = -1, int from = -1, const SkRect* window = nullptr) const;
+                               int before = -1, int from = -1, const SkRect* window = nullptr, float sourceInset = 0) const;
+    sk_sp<SkImageFilter> staged(const Definition& d, const LayerEffect& e, float t, sk_sp<SkImageFilter> f, float radius, const SkRect& bounds,
+                                const std::function<void(SkRuntimeShaderBuilder&, float)>& fill) const;
     bool reaches(const Layer& layer) const;
     sk_sp<SkImage> held(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& bounds, SkIRect* taken,
                         SkIRect* subset, SkMatrix* fromDevice) const;

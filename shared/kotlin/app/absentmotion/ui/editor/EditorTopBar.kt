@@ -1,5 +1,6 @@
 package app.absentmotion.ui.editor
 
+import app.absentmotion.model.shownName
 import app.absentmotion.ui.editor.panels.buttonLabel
 import app.absentmotion.ui.adaptive.deskLayout
 import app.absentmotion.ui.tutorial.tutorialTarget
@@ -78,7 +79,7 @@ fun EditorTopBar(state: EditorState, onExit: () -> Unit, modifier: Modifier = Mo
             PointTopBar(state, it, modifier)
             return
         }
-        if (MultiSelect.active) {
+        if (MultiSelect.active && state.sourcePick == null) {
             MultiTopBar(state, modifier)
             return
         }
@@ -132,11 +133,12 @@ fun EditorTopBar(state: EditorState, onExit: () -> Unit, modifier: Modifier = Mo
             }
             key(layer?.id) {
                 val id = layer?.id
-                NameField(state, layer?.label ?: state.scene.title, Modifier.weight(1f).fillMaxHeight().enterFade()) { name ->
+                NameField(state, layer?.shownName() ?: state.scene.title, Modifier.weight(1f).fillMaxHeight().enterFade(), clearable = layer?.label?.isNotBlank() == true) { name ->
                     if (id == null) state.rename(name) else state.renameLayer(id, name)
                 }
             }
         }
+        if (place != BarPlace.Layer) AiBarButton(state, cell.enterFade())
         if (layer == null) {
             BarButton(ChromeIcons.Gear, stringResource(R.string.topbar_project_settings), cell.enterFade().tutorialTarget("gear")) { act { settingsOpen = true } }
             val exportPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -188,16 +190,17 @@ internal fun RowScope.GroupCrumbs(state: EditorState, fontSize: TextUnit, act: (
 private fun Modifier.crumbHover(radius: androidx.compose.ui.unit.Dp): Modifier =
     if (deskLayout) clip(RoundedCornerShape(radius)).hoverFill(radius).handCursor() else this
 
-internal fun typedName(typed: String, shown: String): String? = typed.trim().takeIf { typed != shown && it.isNotEmpty() && it != shown }
+internal fun typedName(typed: String, shown: String, clearable: Boolean = false): String? =
+    if (clearable && typed.isBlank() && shown.isNotBlank()) "" else typed.trim().takeIf { typed != shown && it.isNotEmpty() && it != shown }
 
 @Composable
-private fun NameField(state: EditorState, value: String, modifier: Modifier, onCommit: (String) -> Unit) {
-    var text by remember(value) { mutableStateOf(value) }
-    var shown by remember(value) { mutableStateOf(value) }
+private fun NameField(state: EditorState, value: String, modifier: Modifier, clearable: Boolean = false, onCommit: (String) -> Unit) {
+    var text by remember(value, clearable) { mutableStateOf(value) }
+    var shown by remember(value, clearable) { mutableStateOf(value) }
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     fun commit() {
-        val name = typedName(text, shown)
+        val name = typedName(text, shown, clearable)
         text = name ?: shown
         if (name != null) { shown = name; onCommit(name) }
     }

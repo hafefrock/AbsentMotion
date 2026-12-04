@@ -272,14 +272,14 @@
         if (rec.os === "windows" && link("dl-windows") !== "#all") {
           heading = "AbsentMotion for Windows";
           kids.push(el("p", { text: "For 64-bit Windows 10 and 11. If your browser says the file isn't commonly downloaded, keep it. If Windows says it protected your PC, choose More info, then Run anyway." }));
-          actions.push(el("a", { "class": "btn big", href: link("dl-windows") }, ["Download for Windows", el("span", { "class": "sub", text: "Installer (.msi), " + version })]));
+          actions.push(el("a", { "class": "btn big", href: link("dl-windows") }, ["Download for Windows", el("span", { "class": "sub", text: "Installer (.exe), " + version })]));
           break;
         }
         if (rec.os === "linux" && link("dl-linux-x86_64-appimage") !== "#all") {
           var chip = rec.arm ? "arm64" : "x86_64";
           heading = "AbsentMotion for Linux";
           kids.push(el("p", { text: "For " + (rec.arm ? "ARM (arm64)" : "Intel or AMD (x86_64)") + " computers with glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later. The AppImage runs without installing, the .deb installs on Ubuntu and Debian, and the .tar.gz installs for your user on any distribution." }));
-          actions.push(el("a", { "class": "btn big", href: link("dl-linux-" + chip + "-appimage") }, ["Download AppImage", el("span", { "class": "sub", text: chip + ", " + version })]));
+          actions.push(el("a", { "class": "btn big", href: link("dl-linux-" + chip + "-appimage") }, ["Download AppImage", el("span", { "class": "sub", text: chip + ", " + (link("dl-linux-" + chip + "-appimage").match(/download\/v([\d.]+)/) || [0, version])[1] })]));
           actions.push(el("a", { "class": "btn alt", href: link("dl-linux-" + chip + "-deb"), text: ".deb" }));
           actions.push(el("a", { "class": "btn alt", href: link("dl-linux-" + chip + "-tar"), text: ".tar.gz" }));
           break;
@@ -413,9 +413,25 @@
     input.addEventListener("input", apply);
   }
 
+  function initKeys() {
+    var nav = root.navigator || {};
+    function pick() {
+      var hash = location.hash.slice(1);
+      var os = ["mac", "windows", "linux"].indexOf(hash) >= 0 ? hash : computerOs(((nav.userAgentData && nav.userAgentData.platform) || "") + " " + (nav.userAgent || ""));
+      var input = document.getElementById("os-" + os);
+      if (input) input.checked = true;
+    }
+    pick();
+    root.addEventListener("hashchange", function () { if (["mac", "windows", "linux"].indexOf(location.hash.slice(1)) >= 0) pick(); });
+    [].forEach.call(document.querySelectorAll(".os-pick input"), function (input) {
+      input.addEventListener("change", function () { history.replaceState(null, "", "#" + input.value); });
+    });
+  }
+
   document.documentElement.classList.add("js");
   var page = document.body && document.body.getAttribute("data-page");
   if (page === "download") initDownload();
   else if (page === "checker") initChecker();
   else if (page === "effects") initEffects();
+  if (document.querySelector(".os-pick")) initKeys();
 })(typeof window !== "undefined" ? window : globalThis);

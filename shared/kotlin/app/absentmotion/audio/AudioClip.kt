@@ -24,10 +24,11 @@ val Layer.gain: Float get() = element(GainRef)?.valueAt(t)?.finiteFloat() ?: 1f
 
 val XmlNode.mutes: Boolean get() = !isKeyframed && (this["value"]?.finiteFloat() ?: 1f) <= 0f
 
+val Layer.keepPitch: Boolean get() = node["keepPitch"] == "true"
+
 val Layer.soundUri: String? get() = if (kind == "audio") node["src"] else mediaFill?.takeIf { it.video }?.uri
 
-internal class AudioClip(layer: Layer, val uri: String, private val track: LayerTrack? = null, durationMs: Double = Double.POSITIVE_INFINITY) {
-    val id = layer.id
+internal class AudioClip(layer: Layer, val uri: String, private val track: LayerTrack? = null, durationMs: Double = Double.POSITIVE_INFINITY, val id: Long = layer.id) {
     val startMs = track?.startMs ?: layer.startTime
     val endMs = track?.endMs ?: (layer.endTime + 1)
     val inMs = layer.loopStart?.toDouble() ?: layer.node["inTime"]?.finiteDouble() ?: 0.0
@@ -37,6 +38,7 @@ internal class AudioClip(layer: Layer, val uri: String, private val track: Layer
 
     fun resolveDuration(durationUs: Long) { if (durationUs > 0) sourceEndMs = durationUs / 1000.0 }
     val loop = layer.node["loop"] == "true"
+    val keepPitch = layer.keepPitch
     val fx = layer.audioEffects.spec()
     private val timing = VideoTiming(layer)
     private val gainLayer = layer
@@ -84,9 +86,10 @@ internal class AudioClip(layer: Layer, val uri: String, private val track: Layer
 
     private fun nestedSpan(t0: Double, n: Int, dt: Double, after: Int): Span? {
         val source = track ?: return null
-        var from = after
-        while (from < n && source.timeAt(t0 + from * dt, true, false) == null) from++
-        if (from >= n) return null
+        var from = maxOf(after, (ceil((startMs - t0) / dt) - 1).toInt())
+        val until = minOf(n.toDouble(), ceil((endMs - t0) / dt) + 1).toInt()
+        while (from < until && source.timeAt(t0 + from * dt, true, false) == null) from++
+        if (from >= until) return null
         val at = t0 + from * dt
         val local = source.timeAt(at, true, false)!!
         val raw = timing.mediaMs(local.ms - gainLayer.startTime)
@@ -112,15 +115,22 @@ internal class AudioClip(layer: Layer, val uri: String, private val track: Layer
     )
 
     companion object {
-        fun of(scene: Scene, wait: Boolean = true): List<AudioClip> = scene.layerTracks().flatMap { track ->
-            val layer = track.layer
-            val uri = layer.soundUri
-            val media = uri?.let { scene.media(it) ?: track.scene.media(it) }
-            listOfNotNull(
-                if (uri == null || layer.hidden || layer.remapped || layer.element(GainRef)?.mutes == true || media?.node?.get("audio") == "none") null
-                else AudioClip(layer, uri, track.takeIf { it.parents.isNotEmpty() }, media?.duration?.takeIf { it > 0 }?.div(1000.0) ?: Double.POSITIVE_INFINITY),
-                TextBlips.clip(layer, track.takeIf { it.parents.isNotEmpty() }, wait),
-            )
+        fun of(scene: Scene, wait: Boolean = true): List<AudioClip> {
+            val used = HashSet<Long>()
+            fun unique(key: Long): Long = generateSequence(key) { it + 1 }.first(used::add)
+            return scene.layerTracks().flatMap { track ->
+                val layer = track.layer
+                val uri = layer.soundUri
+                val media = uri?.let { scene.media(it) ?: track.scene.media(it) }
+                val instance = track.parents.fold(layer.id) { key, (parent, _) -> key * 31 + parent.id }
+                val key = unique(instance)
+                val blipKey = unique(instance or (1L shl 62))
+                listOfNotNull(
+                    if (uri == null || layer.hidden || layer.remapped || layer.element(GainRef)?.mutes == true || media?.node?.get("audio") == "none") null
+                    else AudioClip(layer, uri, track.takeIf { it.parents.isNotEmpty() }, media?.duration?.takeIf { it > 0 }?.div(1000.0) ?: Double.POSITIVE_INFINITY, key),
+                    TextBlips.clip(layer, track.takeIf { it.parents.isNotEmpty() }, wait, blipKey),
+                )
+            }
         }
     }
 }

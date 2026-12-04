@@ -46,6 +46,7 @@
 #include "include/gpu/ganesh/GrBackendSemaphore.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/gpu/ganesh/SkImageGanesh.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/gl/GrGLBackendSurface.h"
 #include "include/gpu/ganesh/gl/GrGLDirectContext.h"
@@ -233,6 +234,7 @@ public:
     bool propertyNumbers(int64_t layerId, int effect, const std::string& name, double timeMs, float values[3]) override;
     bool layerMatrix(int64_t layerId, double timeMs, float m[18]) override;
     bool layerBounds(int64_t layerId, double timeMs, float ltrb[4]) override;
+    std::vector<float> modelJoints(int64_t layerId, double timeMs) override;
     int64_t hitTest(float x, float y, double timeMs) override;
     bool still(double timeMs, int width, int height, std::vector<uint8_t>* rgba) override;
     bool previewStill(double timeMs, int width, int height, bool accurateBlur, std::vector<uint8_t>* rgba) override;
@@ -251,6 +253,7 @@ private:
                                const MediaKey* key = nullptr);
     skgpu::graphite::BackendTexture importTexture(AHardwareBuffer*, int colorStandard, bool* rawYuv);
     void forgetImported(const MediaKey& key);
+    void releaseImported(const MediaKey& key, AHardwareBuffer* buffer);
     sk_sp<SkImage> copyFrame(AHardwareBuffer*, bool opaque, int colorStandard, int colorRange, const FrameCrop& crop,
                              const MediaKey* key = nullptr, int maxSide = 0);
     sk_sp<SkImage> picture(const std::string& uri, int64_t layerId) const;
@@ -287,6 +290,7 @@ private:
         fx.lifted = [this](const Layer& layer) { return fEffects.lifted(layer); };
         fx.spills = [this](const Layer& layer, double time) { return fEffects.spills(layer, time); };
         fx.behind = [this](const Layer& layer) { return fEffects.behind(layer); };
+        fx.reach = [this](const Layer& layer, double time) { return fEffects.reach(layer, time); };
         fx.wraps = [this](const Layer& layer) { return fEffects.wraps(layer); };
         fx.steady = [this](const Layer& layer, float from, float to) { return fEffects.steady(layer, from, to); };
         fx.turn = [this](const Layer& layer, double time, SkPoint* corners) { return fEffects.turnCorners(layer, time, corners); };
@@ -344,6 +348,8 @@ private:
         uint64_t used = 0;
     };
     std::map<MediaKey, std::vector<ImportedTexture>> fImported;
+    VkCommandPool fReleasePool = VK_NULL_HANDLE;
+    VkCommandBuffer fReleaseCommands = VK_NULL_HANDLE;
     sk_sp<GrDirectContext> fGanesh;
 
     std::vector<std::unique_ptr<Target>> fTargets;
@@ -642,6 +648,7 @@ EngineImpl::~EngineImpl() {
     }
     if (fDevice) {
         vkDeviceWaitIdle(fDevice);
+        if (fReleasePool) vkDestroyCommandPool(fDevice, fReleasePool, nullptr);
         vkDestroyDevice(fDevice, nullptr);
     }
     if (fInstance) vkDestroyInstance(fInstance, nullptr);
@@ -863,6 +870,38 @@ void EngineImpl::forgetImported(const MediaKey& key) {
     }
 }
 
+void EngineImpl::releaseImported(const MediaKey& key, AHardwareBuffer* buffer) {
+    uint64_t id = 0;
+    auto found = fImported.find(key);
+    if (found == fImported.end() || BufferId(buffer, &id) != 0) return;
+    for (auto& t : found->second) {
+        if (t.id != id || skgpu::graphite::BackendTextures::GetVkQueueFamilyIndex(t.view) != fQueueFamily) continue;
+        if (!fReleaseCommands) {
+            const VkCommandPoolCreateInfo pool = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
+                                                  VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, fQueueFamily};
+            if (!fReleasePool && vkCreateCommandPool(fDevice, &pool, nullptr, &fReleasePool) != VK_SUCCESS) return;
+            const VkCommandBufferAllocateInfo commands = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, fReleasePool,
+                                                          VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
+            if (vkAllocateCommandBuffers(fDevice, &commands, &fReleaseCommands) != VK_SUCCESS) { fReleaseCommands = VK_NULL_HANDLE; return; }
+        }
+        const VkImageLayout layout = skgpu::graphite::BackendTextures::GetVkImageLayout(t.view);
+        const VkImageMemoryBarrier barrier = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr, 0, 0, layout, layout, fQueueFamily,
+                                              VK_QUEUE_FAMILY_FOREIGN_EXT, skgpu::graphite::BackendTextures::GetVkImage(t.view),
+                                              {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        const VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
+        VkSubmitInfo submit = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &fReleaseCommands;
+        if (vkBeginCommandBuffer(fReleaseCommands, &begin) != VK_SUCCESS) return;
+        vkCmdPipelineBarrier(fReleaseCommands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+        if (vkEndCommandBuffer(fReleaseCommands) != VK_SUCCESS || vkQueueSubmit(fQueue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS ||
+            vkQueueWaitIdle(fQueue) != VK_SUCCESS) return;
+        t.layout = layout;
+        t.queueFamily = VK_QUEUE_FAMILY_FOREIGN_EXT;
+        skgpu::graphite::BackendTextures::SetMutableState(&t.view, skgpu::MutableTextureStates::MakeVulkan(layout, VK_QUEUE_FAMILY_FOREIGN_EXT));
+    }
+}
+
 sk_sp<SkImage> EngineImpl::importFrame(AHardwareBuffer* buffer, bool opaque, int colorStandard, int colorRange, bool* rawYuv,
                                        const MediaKey* key) {
     if (!fLoggedFrame) {
@@ -910,6 +949,9 @@ sk_sp<SkImage> EngineImpl::importFrame(AHardwareBuffer* buffer, bool opaque, int
         hit->used = tick;
         if (rawYuv) *rawYuv = hit->rawYuv;
         if (hit->image && hit->alpha == alpha) {
+            gFrameDebug.hits++;
+            gFrameDebug.layout = hit->layout;
+            gFrameDebug.queue = (int)hit->queueFamily;
             skgpu::graphite::BackendTextures::SetMutableState(&hit->view, skgpu::MutableTextureStates::MakeVulkan(hit->layout, hit->queueFamily));
             return hit->image;
         }
@@ -952,12 +994,17 @@ sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int c
     sk_sp<SkImage> imported;
     if (this->gl())
         imported = fYuv.convert(fGanesh.get(), buffer, colorStandard, colorRange, opaque ? kOpaque_SkAlphaType : kPremul_SkAlphaType);
+    const bool converted = imported != nullptr;
     if (!imported) imported = this->importFrame(buffer, opaque, colorStandard, colorRange, &rawYuv, key);
     if (!imported) return nullptr;
     auto bounds = SkIRect::MakeWH(imported->width(), imported->height());
     if (crop.right > crop.left && crop.bottom > crop.top &&
         !bounds.intersect(SkIRect::MakeLTRB(crop.left, crop.top, crop.right, crop.bottom))) return nullptr;
     const float fit = maxSide > 0 ? std::min(1.0f, (float)maxSide / std::max(bounds.width(), bounds.height())) : 1.0f;
+    if (converted && fit == 1 && bounds == SkIRect::MakeWH(imported->width(), imported->height())) {
+        fGanesh->flushAndSubmit(GrSyncCpu::kYes);
+        return imported;
+    }
     const auto info = SkImageInfo::Make(std::max(1, (int)std::lround(bounds.width() * fit)), std::max(1, (int)std::lround(bounds.height() * fit)),
             kRGBA_8888_SkColorType, opaque ? kOpaque_SkAlphaType : kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
     auto surface = fGraphite ? SkSurfaces::RenderTarget(fRecorder.get(), info)
@@ -993,6 +1040,8 @@ sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int c
             LOGE("frame copy submit failed");
             image = nullptr;
             this->failGpu(nullptr);
+        } else if (key) {
+            this->releaseImported(*key, buffer);
         }
     } else {
         fGanesh->flushAndSubmit(surface.get(), GrSyncCpu::kYes);
@@ -1014,6 +1063,9 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
         const SkPixmap source(info, pixels, rowBytes);
         image = SkImages::RasterFromPixmapCopy(source);
         if (image && fRecorder) image = SkImages::TextureFromImage(fRecorder.get(), image.get(), {uri.find('#') == std::string::npos});
+        else if (image && fGanesh && uri.find('#') == std::string::npos) {
+            if (auto texture = SkImages::TextureFromImage(fGanesh.get(), image.get(), skgpu::Mipmapped::kYes, skgpu::Budgeted::kNo)) image = std::move(texture);
+        }
         if (!opaque) mask = AlphaMask(source);
     }
     if (!image && buffer) return false;
@@ -1388,6 +1440,8 @@ void EngineImpl::trim() {
     fTrails.clear();
     fEffects.forgetHeld();
     fUploads.clear();
+    for (auto& [key, video] : fVideoFrames) video.flows.clear();
+    while (!fImported.empty()) this->forgetImported(fImported.begin()->first);
     this->syncPipelines();
     if (fGanesh && !fGpuFailed) {
         fGanesh->freeGpuResources();
@@ -1440,6 +1494,13 @@ bool EngineImpl::layerBounds(int64_t layerId, double timeMs, float ltrb[4]) {
     ltrb[0] = bounds.left(); ltrb[1] = bounds.top();
     ltrb[2] = bounds.right(); ltrb[3] = bounds.bottom();
     return !bounds.isEmpty();
+}
+
+std::vector<float> EngineImpl::modelJoints(int64_t layerId, double timeMs) {
+    const SceneScope scope(fScene);
+    SetCameraView(fCameraView);
+    const Layer* layer = fScene.layer(layerId);
+    return layer && layer->kind == "model" ? ModelJoints(fScene.layers, *layer, fScene.width, fScene.height, timeMs, fScene.depthOrder) : std::vector<float>{};
 }
 
 int64_t EngineImpl::hitTest(float x, float y, double timeMs) {

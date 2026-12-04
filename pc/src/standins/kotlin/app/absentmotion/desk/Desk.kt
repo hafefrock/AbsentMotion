@@ -45,18 +45,20 @@ object DeskBack {
 
 object DeskFiles {
     var window: java.awt.Frame? = null
-    val mediaExtensions = setOf("mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv", "asf", "png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "svg", "mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "wma")
+    val videoExtensions = setOf("mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv", "asf", "3gp", "3g2", "mts", "m2ts")
 
-    val videoExtensions = setOf("mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv", "asf")
+    val soundExtensions = setOf("mp3", "wav", "m4a", "m4b", "aac", "ogg", "oga", "opus", "flac", "wma", "aif", "aiff", "aifc", "caf", "amr", "mka", "weba")
 
     val imageExtensions = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "svg")
 
-    fun chooseFiles(media: Boolean, multiple: Boolean, videoOnly: Boolean = false, imageOnly: Boolean = false, title: String = when { videoOnly -> app.absentmotion.i18n.AppText.get(R.string.tools_choose_video); media -> app.absentmotion.i18n.AppText.get(R.string.desk_choose_media); else -> app.absentmotion.i18n.AppText.get(R.string.desk_choose_file) }): List<File> {
-        System.getProperty("am.pick")?.let { return listOf(File(it)) }
+    val mediaExtensions = videoExtensions + imageExtensions + soundExtensions
+
+    fun chooseFiles(media: Boolean, multiple: Boolean, videoOnly: Boolean = false, imageOnly: Boolean = false, title: String = when { videoOnly -> app.absentmotion.i18n.AppText.get(R.string.tools_choose_video); media -> app.absentmotion.i18n.AppText.get(R.string.desk_choose_media); else -> app.absentmotion.i18n.AppText.get(R.string.desk_choose_file) }, pictureExtensions: Set<String> = imageExtensions): List<File> {
+        System.getProperty("am.pick")?.let { return it.split(File.pathSeparator).map(::File) }
         val filters = when {
             !media -> emptyList()
             videoOnly -> listOf(DeskPicker.Filter(Strings.byName("export_kind_video") ?: "Video", videoExtensions))
-            imageOnly -> listOf(DeskPicker.Filter(Strings.byName("model_layer_image") ?: "Image", imageExtensions))
+            imageOnly -> listOf(DeskPicker.Filter(Strings.byName("model_layer_image") ?: "Image", pictureExtensions))
             else -> listOf(DeskPicker.Filter(Strings.byName("add_tab_media") ?: "Media", mediaExtensions))
         }
         return DeskPicker.openFiles(title, filters, multiple).also { DeskLibrary.remember(it) }

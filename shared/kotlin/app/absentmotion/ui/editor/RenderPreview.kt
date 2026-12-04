@@ -19,13 +19,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,18 +57,62 @@ import app.absentmotion.R
 import app.absentmotion.editor.EditorPanel
 import app.absentmotion.editor.EditorState
 import app.absentmotion.editor.PreviewCache
+import app.absentmotion.engine.RenderedView
 import app.absentmotion.ui.theme.Am
 import app.absentmotion.ui.theme.Presence
 import app.absentmotion.ui.theme.presence
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import app.absentmotion.ui.home.DialogPill
+import app.absentmotion.ui.home.AccentPill
 
 const val RENDER_PREVIEW_TAG = "render_preview"
 
 internal class LiveHandoff {
     var requested by mutableLongStateOf(0L)
     var handoff by mutableLongStateOf(0L)
+    var cached by mutableStateOf(false)
+    var cachedFrom by mutableIntStateOf(-1)
+    var cachedTo by mutableIntStateOf(-1)
+
+    fun onCached(frame: Int) {
+        if (!cached) {
+            cachedFrom = frame
+            cachedTo = frame
+            cached = true
+        } else {
+            cachedFrom = minOf(cachedFrom, frame)
+            cachedTo = maxOf(cachedTo, frame)
+        }
+    }
+
+    fun noteCached(frame: Int) {
+        if (cached) {
+            cachedFrom = minOf(cachedFrom, frame)
+            cachedTo = maxOf(cachedTo, frame)
+        }
+    }
+
+    fun onLive(serial: Long) {
+        requested = serial
+        if (cached) {
+            handoff = serial
+            cached = false
+        }
+    }
+
+    fun active(playing: Boolean, timeMs: Int, covered: Boolean, rendered: RenderedView): Boolean =
+        (covered && playing) || handing(playing, covered, rendered.serial) ||
+            (covered && !playing && rendered.serial < requested && rendered.timeMs != timeMs)
+
+    fun draws(playing: Boolean, frame: Int, timeMs: Int, covered: Boolean, rendered: RenderedView, shownFrame: Int?): Boolean {
+        if (shownFrame == null || !active(playing, timeMs, covered, rendered)) return false
+        return shownFrame == frame || ((cached || handing(playing, covered, rendered.serial)) && shownFrame in cachedFrom..cachedTo)
+    }
+
+    private fun handing(playing: Boolean, covered: Boolean, renderedSerial: Long): Boolean =
+        !(covered && playing) && (cached || renderedSerial < handoff)
 }
 
 internal fun cacheMatches(state: EditorState, resources: Long): Boolean =
@@ -139,18 +183,23 @@ internal fun CachedFrame(state: EditorState, usable: Boolean, live: LiveHandoff,
     val player = PreviewCache.player
     if (!usable || player == null) return
     LaunchedEffect(player) {
-        snapshotFlow { state.frame to state.playing }.collect { (frame, playing) -> if (PreviewCache.covers(frame)) player.want(frame, playing) }
+        snapshotFlow { state.frame to state.playing }.collect { (frame, playing) ->
+            if (PreviewCache.covers(frame)) {
+                if (playing) live.noteCached(frame)
+                player.want(frame, playing)
+            }
+        }
     }
     val rendered by state.engine.rendered.collectAsState()
     val frame = state.frame
+    val timeMs = state.timeMs
+    val playing = state.playing
     val covered = PreviewCache.covers(frame)
-    val handing = rendered.serial < live.handoff
-    val scrubbing = covered && !state.playing && rendered.serial < live.requested && rendered.timeMs != state.timeMs
-    if (!(covered && state.playing) && !handing && !scrubbing) return
+    if (!live.active(playing, timeMs, covered, rendered)) return
     val background = Am.PreviewBg
     Canvas(Modifier.fillMaxSize()) {
         val shown = player.shown ?: return@Canvas
-        if (shown.frame != frame) return@Canvas
+        if (!live.draws(playing, frame, timeMs, covered, rendered, shown.frame)) return@Canvas
         drawRect(background)
         drawImage(
             shown.image, dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
@@ -201,9 +250,7 @@ internal fun RenderPreviewNotes(state: EditorState, cachedPlaying: State<Boolean
         Presence(stale && !rendering) {
             Note(Modifier.presence(rise = (-8).dp)) {
                 Text(stringResource(R.string.prerender_outdated), Modifier.weight(1f), color = Am.OnDark, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2)
-                TextButton({ stale = false; PreviewCache.render(state, context, scope) }) {
-                    Text(stringResource(R.string.prerender_again), color = Am.Accent, fontSize = 13.sp, maxLines = 1)
-                }
+                DialogPill(stringResource(R.string.prerender_again), Modifier.padding(start = 8.dp)) { stale = false; PreviewCache.render(state, context, scope) }
             }
         }
         Presence(rendering) {
@@ -217,7 +264,7 @@ internal fun RenderPreviewNotes(state: EditorState, cachedPlaying: State<Boolean
                         Box(Modifier.fillMaxWidth(PreviewCache.progress.coerceIn(0f, 1f)).height(3.dp).background(Am.Accent))
                     }
                 }
-                TextButton({ PreviewCache.cancel() }) { Text(stringResource(R.string.cancel), color = Am.Accent, fontSize = 13.sp, maxLines = 1) }
+                AccentPill(stringResource(R.string.cancel), Modifier.padding(start = 8.dp), primary = false) { PreviewCache.cancel() }
             }
         }
     }

@@ -1,6 +1,8 @@
 package app.absentmotion.platform
 
 import app.absentmotion.R
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.asSkiaPath
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
@@ -86,7 +92,7 @@ fun versionName(context: Context): String = app.absentmotion.desk.DeskInfo.versi
 fun appVersion(): String = app.absentmotion.desk.DeskInfo.version
 
 @Composable
-fun SceneSurface(engine: app.absentmotion.engine.EngineThread, divisor: Int, size: IntSize, modifier: Modifier, onView: (Any) -> Unit = {}) {
+fun SceneSurface(engine: app.absentmotion.engine.EngineThread, divisor: Int, size: IntSize, modifier: Modifier, stillKey: Any? = null, onView: (Any) -> Unit = {}) {
     remember(engine) { onView(engine); 0 }
     val token = remember { Any() }
     androidx.compose.runtime.DisposableEffect(engine, token) { onDispose { engine.detachDesktop(token) } }
@@ -106,13 +112,27 @@ fun SceneSurface(engine: app.absentmotion.engine.EngineThread, divisor: Int, siz
 
 fun fontFamily(library: app.absentmotion.fonts.FontLibrary, name: String) = library.composeFamily(name)
 
-fun DrawScope.drawLiveStroke(path: DrawPath, filled: Boolean, color: Int, width: Float, opacity: Float, matrix: Matrix, eraser: Boolean) {
+fun DrawScope.drawLiveStroke(path: DrawPath, filled: Boolean, color: Int, width: Float, opacity: Float, matrix: Matrix, eraser: Boolean, softness: Float = 0f) {
     val v = matrix.v
-    val m = androidx.compose.ui.graphics.Matrix(floatArrayOf(v[0], v[3], 0f, v[6], v[1], v[4], 0f, v[7], 0f, 0f, 1f, 0f, v[2], v[5], 0f, v[8]))
-    val p = androidx.compose.ui.graphics.Path().apply { addPath(path.path); transform(m) }
-    val c = if (eraser) androidx.compose.ui.graphics.Color(0x66FFFFFF) else androidx.compose.ui.graphics.Color(color).let { it.copy(alpha = it.alpha * opacity) }
-    if (filled) drawPath(p, c)
-    else drawPath(p, c, style = androidx.compose.ui.graphics.drawscope.Stroke(width, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    val paint = org.jetbrains.skia.Paint().apply {
+        isAntiAlias = true
+        this.color = if (eraser) 0x66FFFFFF else androidx.compose.ui.graphics.Color(color).let { it.copy(alpha = it.alpha * opacity) }.toArgb()
+        if (!filled) {
+            mode = org.jetbrains.skia.PaintMode.STROKE
+            strokeWidth = width
+            strokeCap = org.jetbrains.skia.PaintStrokeCap.ROUND
+            strokeJoin = org.jetbrains.skia.PaintStrokeJoin.ROUND
+        }
+        if (softness > 0f) maskFilter = org.jetbrains.skia.MaskFilter.makeBlur(org.jetbrains.skia.FilterBlurMode.NORMAL, softness)
+    }
+    drawIntoCanvas { canvas ->
+        val c = canvas.nativeCanvas
+        c.save()
+        c.concat(org.jetbrains.skia.Matrix33(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]))
+        c.drawPath(path.path.asSkiaPath(), paint)
+        c.restore()
+    }
+    paint.close()
 }
 
 suspend fun slotPicture(context: Context, uri: String, video: Boolean): ImageBitmap? = DeskFiles.thumbnail(uri, video, 288)
@@ -132,9 +152,17 @@ internal val android.media.MediaCodecInfo.hardware: Boolean get() = false
 internal val android.media.MediaCodecInfo.alias: Boolean get() = false
 internal val android.content.pm.PackageInfo.versionCodeLong: Long get() = versionCode.toLong()
 internal fun android.media.MediaMetadataRetriever.scaledFrame(timeUs: Long, option: Int, width: Int, height: Int): Bitmap? = getScaledFrameAtTime(timeUs, option, width, height)
+
+internal fun android.media.MediaMetadataRetriever.tileFrame(timeUs: Long, nearUs: Long, width: Int, height: Int): Bitmap? = tileAt(timeUs, nearUs, width, height)
 internal fun webpFormat(lossless: Boolean) = if (lossless) android.graphics.Bitmap.CompressFormat.WEBP_LOSSLESS else android.graphics.Bitmap.CompressFormat.WEBP_LOSSY
 
 class MediaPicker(private val launchBlock: () -> Unit) { fun launch() = launchBlock() }
+
+@Composable
+fun rememberVideosPicker(onResult: (List<Uri>) -> Unit): MediaPicker {
+    val latest by rememberUpdatedState(onResult)
+    return remember { MediaPicker { latest(DeskFiles.chooseFiles(media = true, multiple = true, videoOnly = true).map(Uri::fromFile)) } }
+}
 
 @Composable
 fun rememberMediaPicker(videoOnly: Boolean = false, imageOnly: Boolean = false, onResult: (Uri?) -> Unit): MediaPicker {
@@ -185,6 +213,7 @@ fun previewWheel(onScroll: (delta: androidx.compose.ui.geometry.Offset, at: andr
 
 fun makeBitmap(width: Int, height: Int): Bitmap = Bitmap.createBitmap(width, height)
 fun recycleBitmap(bitmap: Bitmap) = bitmap.recycle()
+fun exportWork(): Long = runCatching { app.absentmotion.pc.engine.DesktopNative.worked() }.getOrDefault(0L)
 
 fun encodeRgba(pixels: ByteArray, width: Int, height: Int, settings: app.absentmotion.export.ExportSettings, reuse: Bitmap?, out: java.io.OutputStream) {
     val kind = settings.image
@@ -211,6 +240,10 @@ internal const val MAX_SHARED_PICTURES = 500
 
 fun shareExport(context: Context, result: app.absentmotion.export.ExportResult) = DeskFiles.reveal(result.uris)
 
+fun stagedExportDir(context: Context): java.io.File? = null
+
+fun stagedExportUri(context: Context, file: java.io.File): Uri = Uri.fromFile(file)
+
 @Composable
 fun ExportMediaPreview(kind: app.absentmotion.export.ExportKind, uris: List<Uri>, large: Boolean = false, onTap: (() -> Unit)? = null) = app.absentmotion.ui.export.DeskExportPreview(kind, uris, large, onTap)
 
@@ -218,14 +251,17 @@ fun effectsMessageOnHome() = false
 
 fun exportScope(own: kotlinx.coroutines.CoroutineScope): kotlinx.coroutines.CoroutineScope = app.absentmotion.export.DeskExports.scope
 
-fun exportEngine(engine: app.absentmotion.engine.EngineThread): app.absentmotion.engine.EngineThread = app.absentmotion.export.DeskExports.engine()
+fun exportEngine(engine: app.absentmotion.engine.EngineThread): app.absentmotion.engine.EngineThread = app.absentmotion.export.DeskExports.engine().also { engine.trimMemory() }
 
 fun exportDone(result: app.absentmotion.export.ExportResult) = app.absentmotion.export.DeskExports.saved(result)
+
+const val platformSdk: Int = Int.MAX_VALUE
 
 object PlatformFeatures {
     const val desktop = true
     const val ai = true
     val aiFaces = app.absentmotion.desk.DeskOs.mac
+    val dragPastEdge = app.absentmotion.desk.DeskOs.mac || app.absentmotion.desk.DeskOs.windows
     const val camera = true
     const val tools = true
     const val userFiles = true
@@ -234,6 +270,8 @@ object PlatformFeatures {
 }
 
 fun textFieldFocused(): Boolean = app.absentmotion.desk.DeskTyping.active > 0
+
+fun weakComputer(): Boolean = app.absentmotion.engine.GpuGuard.weak()
 
 fun systemDark(context: Context): Boolean = app.absentmotion.desk.DeskOs.systemDark()
 
@@ -250,6 +288,15 @@ fun systemDarkLive(): Boolean {
 
 fun Modifier.resizeCursor(horizontal: Boolean = true): Modifier =
     pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon(java.awt.Cursor(if (horizontal) java.awt.Cursor.E_RESIZE_CURSOR else java.awt.Cursor.N_RESIZE_CURSOR)))
+
+fun dragPastEdgeNow(horizontal: Boolean = true, vertical: Boolean = true) = app.absentmotion.desk.DeskWrap.edges.arm(horizontal, vertical)
+
+fun dragPastEdge(horizontal: Boolean = true, vertical: Boolean = true): Modifier = Modifier.pointerInput(horizontal, vertical) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        if (down.type == androidx.compose.ui.input.pointer.PointerType.Mouse) dragPastEdgeNow(horizontal, vertical)
+    }
+}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -290,13 +337,13 @@ fun revealLibraryFolder(path: String) { app.absentmotion.desk.DeskOs.reveal(java
 
 fun revealFolderLabel(): String = app.absentmotion.desk.DeskOs.revealLabel
 
-internal const val CAPTION_MODEL_NAME = "ggml-base-q5_1.bin"
-internal const val CAPTION_MODEL_BYTES = 59_707_625L
+internal const val CAPTION_MODEL_NAME = "ggml-small-q8_0.bin"
+internal const val CAPTION_MODEL_BYTES = 264_464_607L
 internal fun loadCaptionLibrary() {
     app.absentmotion.pc.engine.DesktopNative.hashCode()
     if (!app.absentmotion.ai.DeskAiNative.captionCpu()) throw UnsatisfiedLinkError("Auto Captions needs a processor with AVX2")
 }
-internal fun fastCaptionCpu(cpuinfo: String): Boolean = false
+internal fun captionCpuLevel(cpuinfo: String): Int = 0
 
 internal fun captionTextHeight(fonts: app.absentmotion.fonts.FontLibrary, text: String, font: String, size: Float, wrap: Int): Float {
     val measurer = androidx.compose.ui.text.TextMeasurer(androidx.compose.ui.text.font.createFontFamilyResolver(), androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr)
@@ -377,6 +424,9 @@ internal fun rememberStorageAccess(): StorageAccess = remember { StorageAccess()
 
 internal fun deviceSounds(context: Context): List<app.absentmotion.audio.DeviceAudio> = app.absentmotion.desk.DeskSounds.list(context)
 
+internal fun readSoundCover(context: Context, source: app.absentmotion.audio.SoundCoverSource, size: Int): Bitmap? =
+    Uri.parse(source.uri).toFile()?.let { app.absentmotion.media.FfampEngine.cover(it, size) }?.let { Bitmap(it) }
+
 fun revealDeskFile(uri: android.net.Uri) { app.absentmotion.desk.DeskFiles.reveal(listOf(uri)) }
 
 internal fun loadNoiseLibrary() { app.absentmotion.pc.engine.DesktopNative.hashCode() }
@@ -393,6 +443,8 @@ internal suspend fun desktopClipSmooth(context: android.content.Context, engine:
 
 internal fun desktopFaces(argb: IntArray, width: Int, height: Int, turn: Int): List<app.absentmotion.ai.FaceBox> = app.absentmotion.ai.desktopFaces(argb, width, height, turn)
 
+internal fun systemSubjects(argb: IntArray, width: Int, height: Int, orientation: Int): ByteArray? = app.absentmotion.ai.macSubjects(argb, width, height, orientation)
+
 internal fun desktopCutout(handle: Long, bitmap: android.graphics.Bitmap, size: Int): Int = app.absentmotion.ai.DeskAiNative.cutout(handle, bitmap, size)
 
 internal suspend fun desktopGifVideo(context: Context, uri: Uri): app.absentmotion.media.GifVideo? = app.absentmotion.media.convertDesktopGif(context, uri)
@@ -403,6 +455,20 @@ fun rawFrameImage(rgba: ByteArray, width: Int, height: Int): ImageBitmap = org.j
     installPixels(org.jetbrains.skia.ImageInfo(width, height, org.jetbrains.skia.ColorType.RGBA_8888, org.jetbrains.skia.ColorAlphaType.UNPREMUL), rgba, width * 4)
     setImmutable()
 }.asComposeImageBitmap()
+
+fun playFrames(input: java.io.InputStream, width: Int, height: Int, show: (ImageBitmap) -> Boolean) {
+    val info = org.jetbrains.skia.ImageInfo(width, height, org.jetbrains.skia.ColorType.RGBA_8888, org.jetbrains.skia.ColorAlphaType.UNPREMUL)
+    val ring = Array(3) { org.jetbrains.skia.Bitmap() }
+    val bytes = ByteArray(width * height * 4)
+    var next = 0
+    while (input.readNBytes(bytes, 0, bytes.size) == bytes.size) {
+        val bitmap = ring[next]
+        next = (next + 1) % ring.size
+        bitmap.installPixels(info, bytes, width * 4)
+        bitmap.setImmutable()
+        if (!show(bitmap.asComposeImageBitmap())) return
+    }
+}
 
 fun releaseFrameImage(image: ImageBitmap) {
     javax.swing.SwingUtilities.invokeLater { runCatching { image.asSkiaBitmap().close() } }
@@ -429,10 +495,24 @@ fun folderReachable(context: android.content.Context, folder: String): Boolean =
 fun forgetFolder(context: android.content.Context, folder: String) = Unit
 
 @androidx.compose.runtime.Composable
-fun rememberFolderPicker(start: String?, onPicked: (String) -> Unit): () -> Unit {
-    val title = app.absentmotion.i18n.AppText.get(app.absentmotion.R.string.settings_bundles_folder)
+fun rememberFolderPicker(start: String?, title: String, onPicked: (String) -> Unit): () -> Unit {
     return { app.absentmotion.desk.DeskPicker.openFolder(title)?.let { onPicked(it.absolutePath) } }
 }
 
 fun mediaTrouble(context: Context, uri: android.net.Uri): String? =
     uri.toFile()?.let { file -> runCatching { app.absentmotion.media.MediaEngine.current.trouble(file) }.getOrNull() }?.let { context.getString(it) }
+
+internal fun systemFontFamily(file: java.io.File): String? = android.graphics.fonts.SystemFonts.familyOf(file)
+
+internal fun engineOpensFont(bytes: ByteArray, faces: Int): Boolean = try { app.absentmotion.pc.engine.DesktopNative.fontOpens(bytes, faces) } catch (_: LinkageError) { true }
+
+fun markLayerCopy() = app.absentmotion.desk.DeskTransfer.markLayers()
+
+fun layerCopyOnClipboard(context: Context?): Boolean = app.absentmotion.desk.DeskTransfer.layersOnClipboard()
+
+internal suspend fun clipboardMedia(context: Context): app.absentmotion.ui.editor.Incoming? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.absentmotion.desk.DeskTransfer.clipboard(mediaInbox(context)) }
+
+fun mediaInbox(context: Context): java.io.File = java.io.File(context.filesDir, "pasted")
+
+fun addToLibrary(uris: List<android.net.Uri>) = app.absentmotion.desk.DeskLibrary.remember(uris.mapNotNull { it.toFile() })

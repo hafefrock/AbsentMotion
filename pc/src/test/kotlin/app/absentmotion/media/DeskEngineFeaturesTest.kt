@@ -5,7 +5,6 @@ import android.net.Uri
 import app.absentmotion.desk.DeskMedia
 import app.absentmotion.engine.EngineThread
 import app.absentmotion.engine.variableRate
-import app.absentmotion.pc.engine.FfmpegVideoSource
 import app.absentmotion.export.Smoothing
 import app.absentmotion.export.FrameInterpolation
 import app.absentmotion.export.MotionBlur
@@ -83,7 +82,7 @@ class DeskEngineFeaturesTest {
             val stripes = steps.zipWithNext().count { (a, b) -> a * b < 0 }
             assertTrue("the streak shows $stripes stripes", stripes <= 2)
             fun lit(x: Int) = pixels[(60 * 640 + x) * 4].toInt() and 0xff
-            assertTrue("the blur trails behind the layer like Alight's", lit(190) < 8 && lit(100) > 20)
+            assertTrue("the blur is centred on the layer like Alight's", lit(100) > 20 && lit(190) > 20 && lit(320) < 8)
         } finally { engine.close() }
     }
 
@@ -150,7 +149,7 @@ class DeskEngineFeaturesTest {
         assertEquals(0, process.waitFor())
         val stamps = VideoSources.timestamps(context, Uri.fromFile(video).toString())
         assertEquals(0L, stamps[0])
-        FfmpegVideoSource(video, app.absentmotion.Judge.ffmpeg, app.absentmotion.Judge.ffprobe).use { reader ->
+        MediaEngine.current.videoSource(video).use { reader ->
             val first = reader.frameExact(stamps[0])!!.rgba.copyOf()
             val fifth = reader.frameExact(stamps[5])!!.rgba.copyOf()
             assertTrue(!first.contentEquals(fifth))
@@ -165,7 +164,7 @@ class DeskEngineFeaturesTest {
             "-vf", "format=yuv420p10le,setparams=color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc", "-c:v", "libx264", hlg.path).start()
         assertEquals(0, made.waitFor())
         val small = out.resolve("hlg-small.mp4").also { it.delete() }
-        FfmpegEngine.compress(hlg, app.absentmotion.tools.VideoJob(64, 48, 10, 200_000, 0, false, 0), false, 1_000_000, small, 0, 0, {}) { true }
+        MediaEngine.current.compress(hlg, app.absentmotion.tools.VideoJob(64, 48, 10, 200_000, 0, false, 0), false, 1_000_000, small, 0, 0, {}) { true }
         val color = ProcessBuilder(app.absentmotion.Judge.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space,color_transfer,color_primaries", "-of", "csv=p=0", small.path)
             .start().inputStream.bufferedReader().readText().trim()
         assertEquals("bt2020nc,arib-std-b67,bt2020", color)
@@ -176,7 +175,7 @@ class DeskEngineFeaturesTest {
         val process = ProcessBuilder(app.absentmotion.Judge.ffmpeg, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=240",
             "-frames:v", "24", "-c:v", "ffv1", video.path).start()
         assertEquals(0, process.waitFor())
-        FfmpegVideoSource(video, app.absentmotion.Judge.ffmpeg, app.absentmotion.Judge.ffprobe).use { reader ->
+        MediaEngine.current.videoSource(video).use { reader ->
             assertTrue(reader.info.fps > 200)
             val first = reader.frame(0)!!.rgba.copyOf()
             val later = reader.frame(25)!!.rgba.copyOf()

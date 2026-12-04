@@ -48,7 +48,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -66,8 +65,10 @@ import app.absentmotion.ui.theme.Am
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import app.absentmotion.ui.home.DialogPill
 
 private const val SHOWN_MS = 2200L
+private const val BACK_SHOWN_MS = 5000L
 private const val FADE_MS = 300L
 private const val AWAY_DP = 40f
 private const val FLING_DP = 700f
@@ -92,11 +93,11 @@ private fun SmoothUpdates(state: EditorState) {
             title = { Text(stringResource(R.string.smooth_stale_title), color = Am.OnDark) },
             text = { Text(stringResource(R.string.smooth_stale_body), color = Am.OnDark, fontSize = 14.sp) },
             confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton({ keeper.asking = null; keeper.redo(change) }) { Text(stringResource(R.string.smooth_redo), color = Am.Accent) }
-                    TextButton({ keeper.asking = null; state.edit { it.withoutAiMark(change.id, AiKind.Smooth) } }) { Text(stringResource(R.string.smooth_remove), color = Am.Accent) }
-                    if (state.canUndo) TextButton({ keeper.asking = null; if (state.scene.layer(change.id)?.node === change.node) state.undo() }) {
-                        Text(stringResource(R.string.smooth_undo_change), color = Am.Accent)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialogPill(stringResource(R.string.smooth_redo)) { keeper.asking = null; keeper.redo(change) }
+                    DialogPill(stringResource(R.string.smooth_remove), primary = false, editor = true) { keeper.asking = null; state.edit { it.withoutAiMark(change.id, AiKind.Smooth) } }
+                    if (state.canUndo) DialogPill(stringResource(R.string.smooth_undo_change), primary = false, editor = true) {
+                        keeper.asking = null; if (state.scene.layer(change.id)?.node === change.node) state.undo()
                     }
                 }
             },
@@ -116,11 +117,11 @@ private fun HistoryNoteRow(state: EditorState, note: HistoryNote) {
     val away = with(density) { AWAY_DP.dp.toPx() }
     val fling = with(density) { FLING_DP.dp.toPx() }
     val close = { state.historyNotes.remove(note); Unit }
-    val go = { note.spot?.let(state::goTo); close() }
+    val go = { note.back?.let(state::stepTo) ?: note.spot?.let(state::goTo); close() }
     LaunchedEffect(held) {
         shown = true
         if (held) return@LaunchedEffect
-        delay(SHOWN_MS)
+        delay(if (note.back != null) BACK_SHOWN_MS else SHOWN_MS)
         shown = false
         delay(FADE_MS)
         close()
@@ -158,7 +159,7 @@ private fun HistoryNoteRow(state: EditorState, note: HistoryNote) {
             .graphicsLayer { translationY = pull; alpha = 1f - (pull / (away * 3)).coerceIn(0f, 1f) }
             .clip(RoundedCornerShape(18.dp)).background(Color(if (note.faint) 0x99222222 else 0xE6222222))
             .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!note.faint) Icon(if (note.text.id == app.absentmotion.R.string.history_undid) ChromeIcons.Undo else ChromeIcons.Redo, null, Modifier.size(16.dp), tint = Am.OnDark)
+            if (!note.faint) Icon(if (note.back != null || note.text.id == app.absentmotion.R.string.history_undid) ChromeIcons.Undo else ChromeIcons.Redo, null, Modifier.size(16.dp), tint = Am.OnDark)
             Text(note.text.text(), Modifier.padding(start = if (note.faint) 0.dp else 8.dp), color = if (note.faint) Am.OnDarkDim else Am.OnDark, fontSize = 13.sp, maxLines = if (note.faint) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
     }
