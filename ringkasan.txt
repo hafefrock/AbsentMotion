@@ -1,11 +1,14 @@
 hasil: failure
-commit: f30c26ee8255dbf36d3f658b82b291d096dae690
+commit: 973ec5f23ff34f28480c3b45c217a8e3f55d2c95
 branch: ai-fitur
-waktu: 2026-12-05T00:28:49Z
+waktu: 2026-12-05T00:28:57Z
 
+e: warnings found and -Werror specified
+e: file:///__w/AbsentMotion/AbsentMotion/shared/kotlin/app/absentmotion/ai/AiCamera.kt:62:63 'when' expression over a subject of type 'Any?' is not exhaustive. Add a 'null' or 'else' branch.
 * What went wrong:
-Plugin [id: 'org.jetbrains.kotlin.plugin.compose', version: '2.4.21', apply: false] was not found in any of the following sources:
-
-- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)
+Execution failed for task ':app:compileCompat32DebugKotlin' (registered by plugin 'com.android.internal.application').
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+   > Kotlin compiler error
 --
-BUILD FAILED in 15s
+BUILD FAILED in 2m 22s
+7 actionable tasks: 7 executed
