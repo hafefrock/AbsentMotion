@@ -1,7 +1,7 @@
 hasil: failure
-commit: 6d4a43d0986fab3cd129ea9b202dffe7f599e695
+commit: d7d935bb3e67588d9692ed37f01445781e3d2ba5
 branch: ai-fitur
-waktu: 2026-12-05T00:29:03Z
+waktu: 2026-12-05T00:29:51Z
 
 e: warnings found and -Werror specified
 e: file:///__w/AbsentMotion/AbsentMotion/shared/kotlin/app/absentmotion/ai/AiCamera.kt:62:63 'when' expression over a subject of type 'Any?' is not exhaustive. Add a 'null' or 'else' branch.
@@ -10,5 +10,5 @@ Execution failed for task ':app:compileCompat32DebugKotlin' (registered by plugi
 > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
    > Kotlin compiler error
 --
-BUILD FAILED in 1m 28s
+BUILD FAILED in 1m 42s
 7 actionable tasks: 7 executed
