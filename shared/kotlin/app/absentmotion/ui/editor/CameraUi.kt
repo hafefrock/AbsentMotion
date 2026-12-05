@@ -122,6 +122,16 @@ private fun shotOf(move: CameraMove, clock: Float): Shot {
         CameraMove.Pan -> Shot(dx = 2 * u)
         CameraMove.DollyZoom -> Shot(far = 1 - 0.45f * u)
         CameraMove.Handheld -> Shot(dx = 0.12f * sin(clock * 97f), dy = 0.12f * cos(clock * 71f), turn = 1.5f * sin(clock * 53f))
+        CameraMove.PanLeft -> Shot(dx = -2 * u)
+        CameraMove.CraneUp -> Shot(dy = -2 * u)
+        CameraMove.CraneDown -> Shot(dy = 2 * u)
+        CameraMove.ZoomIn -> Shot(near = 1 + 0.6f * u, far = 1 + 0.6f * u)
+        CameraMove.ZoomOut -> Shot(near = 1 - 0.4f * u, far = 1 - 0.4f * u)
+        CameraMove.SpiralIn -> Shot(dx = (1 - u) * sin(wave), dy = (1 - u) * (1 - cos(wave)), near = 1 + 0.5f * u, far = 1 + 0.2f * u)
+        CameraMove.Dutch -> Shot(turn = 12f * u)
+        CameraMove.Impact -> Shot(dx = 0.3f * (1 - u) * sin(clock * 140f), dy = 0.3f * (1 - u) * cos(clock * 110f), turn = 3f * (1 - u) * sin(clock * 90f))
+        CameraMove.Drift -> Shot(dx = 0.4f * sin(wave), dy = 0.25f * sin(2 * wave))
+        CameraMove.Sway -> Shot(dx = 0.6f * sin(wave), turn = 2f * sin(wave))
     }
 }
 
