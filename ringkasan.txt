@@ -1,8 +1,11 @@
-hasil: success
-commit: c85a13a51fe5e82bcf686e31c9d2f1137aad8e11
+hasil: failure
+commit: f30c26ee8255dbf36d3f658b82b291d096dae690
 branch: ai-fitur
-waktu: 2026-12-04T23:57:30Z
+waktu: 2026-12-05T00:28:49Z
 
-BUILD SUCCESSFUL in 3m 32s
-7 actionable tasks: 7 executed
-Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.2/userguide/configuration_cache_enabling.html
+* What went wrong:
+Plugin [id: 'org.jetbrains.kotlin.plugin.compose', version: '2.4.21', apply: false] was not found in any of the following sources:
+
+- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)
+--
+BUILD FAILED in 15s
