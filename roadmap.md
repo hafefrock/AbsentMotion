@@ -1,12 +1,12 @@
 # Roadmap: AI ilustrator AbsentMotion (fork hafefrock)
 
-Diperbarui: 4 Desember 2026
+Diperbarui: 5 Desember 2026
 
 ## Posisi sekarang
-- Branch kerja: `ai-fitur`. Sudah digabung dengan Comett 5.4.6 dan sudah digabung ke `main` (PR #3).
-- APK 11 (Comett 5.4.6 + fitur AI) dipicu lewat `apk-trigger.txt`, menunggu dicoba.
+- Branch kerja: `ai-fitur`. Sudah digabung dengan Comett 5.4.6 dan sudah digabung ke `main` (PR #3). Perubahan sesudah PR #3 (hapus jalur OpenAI, gerakan kamera) baru ada di `ai-fitur`.
 - Jalur penyedia OpenAI (Groq, NVIDIA NIM, OpenRouter, alamat khusus) sudah dihapus dari kode. Aplikasi hanya memakai Gemini.
-- Fitur AI yang sudah jalan: tombol AI di bar atas editor, pengaturan AI di Pengaturan bagian "AI", gambar lewat SVG (`gambar_svg`), revisi gambar dari tangkapan frame (maksimal 2 putaran), `atur_sendi`.
+- Gerakan kamera: 10 gerakan baru ditambahkan di kotak pilihan kamera (total 16): pan-left, crane-up, crane-down, zoom-in, zoom-out, spiral-in, dutch, impact, drift, sway. AI punya aksi baru `gerak_kamera`. Menunggu dicoba di APK.
+- Fitur AI yang sudah jalan: tombol AI di bar atas editor, pengaturan AI di Pengaturan bagian "AI", gambar lewat SVG (`gambar_svg`), revisi gambar dari tangkapan frame (maksimal 2 putaran), `atur_sendi`, `gerak_kamera`.
 
 ## Keputusan
 - Batas pengaman importer SVG **tidak dilewati**: maksimal 1000 bentuk, batas ukuran, tanpa script dan gambar dari luar.
@@ -35,3 +35,5 @@ Rencana pengerjaan: tahap 1 sampai 3 jadi satu paket (APK 12); tahap 4 dan 5 men
 
 ## Catatan
 - Efek tambahan dari pengguna akan ditambahkan ke daftar efek bawaan di tahap 1.
+- Arah gerakan crane-up dan crane-down (naik atau turun) belum diuji di layar; kalau terbalik, cukup tukar tanda di `CameraRig.kt`.
+- Label gerakan kamera baru hanya ada dalam bahasa Inggris (`shared/res/values/strings_camera_extra.xml`); bahasa lain memakai teks bawaan itu.
