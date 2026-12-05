@@ -45,7 +45,22 @@ enum class CameraMove(val id: String, @StringRes val label: Int) {
     Pan("pan", R.string.camera_move_pan),
     DollyZoom("dolly-zoom", R.string.camera_move_dolly_zoom),
     Handheld("handheld", R.string.camera_move_handheld),
+    PanLeft("pan-left", R.string.camera_move_pan_left),
+    CraneUp("crane-up", R.string.camera_move_crane_up),
+    CraneDown("crane-down", R.string.camera_move_crane_down),
+    ZoomIn("zoom-in", R.string.camera_move_zoom_in),
+    ZoomOut("zoom-out", R.string.camera_move_zoom_out),
+    SpiralIn("spiral-in", R.string.camera_move_spiral_in),
+    Dutch("dutch", R.string.camera_move_dutch),
+    Impact("impact", R.string.camera_move_impact),
+    Drift("drift", R.string.camera_move_drift),
+    Sway("sway", R.string.camera_move_sway),
 }
+
+private val EasedMoves = setOf(
+    CameraMove.PushIn, CameraMove.PullOut, CameraMove.Pan, CameraMove.Handheld,
+    CameraMove.PanLeft, CameraMove.CraneUp, CameraMove.CraneDown, CameraMove.ZoomIn, CameraMove.ZoomOut, CameraMove.Dutch,
+)
 
 private data class Pose(val x: Float, val y: Float, val z: Float, val turn: Float, val fov: Float, val tiltX: Float, val tiltY: Float)
 
@@ -86,6 +101,7 @@ internal fun Layer.withCameraMove(move: CameraMove, fromMs: Int, toMs: Int, clea
     val size = max(width, height)
     val distance = (-start.z).takeIf { it > 1f } ?: cameraZoomOf(start.fov, size)
     val frameWidth = width * distance / cameraZoomOf(start.fov, size)
+    val frameHeight = frameWidth * height / width
     val poses = when (move) {
         CameraMove.PushIn -> listOf(0f to start, 1f to start.copy(z = start.z + 0.35f * distance))
         CameraMove.PullOut -> listOf(0f to start, 1f to start.copy(z = start.z - 0.5f * distance))
@@ -113,6 +129,50 @@ internal fun Layer.withCameraMove(move: CameraMove, fromMs: Int, toMs: Int, clea
                 u to start.copy(z = start.z + (distance - d), fov = fov)
             }
         }
+        CameraMove.PanLeft -> listOf(0f to start, 1f to start.copy(x = start.x - 0.5f * frameWidth))
+        CameraMove.CraneUp -> listOf(0f to start, 1f to start.copy(y = start.y - 0.4f * frameHeight))
+        CameraMove.CraneDown -> listOf(0f to start, 1f to start.copy(y = start.y + 0.4f * frameHeight))
+        CameraMove.ZoomIn -> listOf(0f to start, 1f to start.copy(fov = cameraFovScaled(start.fov, 0.6f)))
+        CameraMove.ZoomOut -> listOf(0f to start, 1f to start.copy(fov = cameraFovScaled(start.fov, 1.6f)))
+        CameraMove.SpiralIn -> {
+            val r = 0.12f * frameWidth
+            List(17) { i ->
+                val u = i / 16f
+                val a = 2 * PI.toFloat() * smooth(u)
+                val reach = 1 - smooth(u)
+                u to if (i == 0) start else start.copy(
+                    x = start.x + r * reach * sin(a),
+                    y = start.y + r * reach * (cos(a) - 1f),
+                    z = start.z + 0.3f * distance * smooth(u),
+                )
+            }
+        }
+        CameraMove.Dutch -> listOf(0f to start, 1f to start.copy(turn = start.turn + 12f))
+        CameraMove.Impact -> {
+            val steps = ((toMs - fromMs) / 50f).roundToInt().coerceIn(6, 60)
+            val random = Random(id xor fromMs.toLong())
+            val reach = 0.05f * frameWidth
+            List(steps + 1) { i ->
+                val u = i.toFloat() / steps
+                val fade = (1 - u) * (1 - u)
+                if (i == 0 || i == steps) u to start
+                else u to start.copy(
+                    x = start.x + reach * fade * (random.nextFloat() * 2 - 1),
+                    y = start.y + reach * fade * (random.nextFloat() * 2 - 1),
+                    turn = start.turn + 2.5f * fade * (random.nextFloat() * 2 - 1),
+                )
+            }
+        }
+        CameraMove.Drift -> List(17) { i ->
+            val u = i / 16f
+            val a = 2 * PI.toFloat() * u
+            u to if (i == 0 || i == 16) start else start.copy(x = start.x + 0.04f * frameWidth * sin(a), y = start.y + 0.025f * frameWidth * sin(2 * a))
+        }
+        CameraMove.Sway -> List(17) { i ->
+            val u = i / 16f
+            val a = 2 * PI.toFloat() * u
+            u to if (i == 0 || i == 16) start else start.copy(x = start.x + 0.06f * frameWidth * sin(a), turn = start.turn + 2f * sin(a))
+        }
         CameraMove.Handheld -> {
             val steps = ((toMs - fromMs) / 160f).roundToInt().coerceAtLeast(4)
             val random = Random(id xor fromMs.toLong())
@@ -127,7 +187,7 @@ internal fun Layer.withCameraMove(move: CameraMove, fromMs: Int, toMs: Int, clea
             }
         }
     }
-    val eased = move == CameraMove.PushIn || move == CameraMove.PullOut || move == CameraMove.Pan || move == CameraMove.Handheld
+    val eased = move in EasedMoves
     val span = (endTime - startTime).coerceAtLeast(1).toFloat()
     fun local(ms: Int) = ((ms - startTime) / span).coerceIn(0f, 1f)
     val t0 = local(fromMs)
