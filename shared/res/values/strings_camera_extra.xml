@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_move_pan_left">Pan Left</string>
+    <string name="camera_move_crane_up">Crane Up</string>
+    <string name="camera_move_crane_down">Crane Down</string>
+    <string name="camera_move_zoom_in">Zoom In</string>
+    <string name="camera_move_zoom_out">Zoom Out</string>
+    <string name="camera_move_spiral_in">Spiral In</string>
+    <string name="camera_move_dutch">Dutch Angle</string>
+    <string name="camera_move_impact">Impact Shake</string>
+    <string name="camera_move_drift">Drift</string>
+    <string name="camera_move_sway">Sway</string>
+</resources>
