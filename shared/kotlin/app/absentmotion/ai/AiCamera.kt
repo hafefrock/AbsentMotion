@@ -59,9 +59,12 @@ internal object AiCamera {
         return AiExtra.Outcome("Gerakan kamera '${move.id}' pada kamera id=$cameraId (${span.first} sampai ${span.second} ms)", created)
     }
 
-    private fun num(item: JSONObject, key: String): Double? = when (val value = item.opt(key)) {
-        is Number -> value.toDouble()
-        is String -> value.trim().toDoubleOrNull()
-        else -> null
+    private fun num(item: JSONObject, key: String): Double? {
+        val raw: Any? = item.opt(key)
+        return when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        }
     }
 }
