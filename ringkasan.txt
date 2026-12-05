@@ -1,14 +1,8 @@
-hasil: failure
-commit: d7d935bb3e67588d9692ed37f01445781e3d2ba5
+hasil: success
+commit: fae1504913a6edad69cbd4e01beb085a49710900
 branch: ai-fitur
-waktu: 2026-12-05T00:29:51Z
+waktu: 2026-12-05T12:33:52Z
 
-e: warnings found and -Werror specified
-e: file:///__w/AbsentMotion/AbsentMotion/shared/kotlin/app/absentmotion/ai/AiCamera.kt:62:63 'when' expression over a subject of type 'Any?' is not exhaustive. Add a 'null' or 'else' branch.
-* What went wrong:
-Execution failed for task ':app:compileCompat32DebugKotlin' (registered by plugin 'com.android.internal.application').
-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
-   > Kotlin compiler error
---
-BUILD FAILED in 1m 42s
+BUILD SUCCESSFUL in 2m 38s
 7 actionable tasks: 7 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.2/userguide/configuration_cache_enabling.html
