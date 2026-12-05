@@ -127,5 +127,5 @@ CONTOH 3, bola memantul dengan squash dan stretch (satu putaran):
     {"aksi": "keyframe", "id": "baru", "properti": "skala_y", "waktu": "=k*800+490", "nilai": 100}
   ]}
 ]}
-"""
+""" + "\n\n" + AiCamera.petunjuk
 }
