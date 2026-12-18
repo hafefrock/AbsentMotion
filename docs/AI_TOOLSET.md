@@ -83,9 +83,50 @@ Other keys:
 | `text` | Text | Progress, transform, shake, blips, spacing, font weight |
 | `other` | Other | Everything else |
 
+## Animations, loops and transitions
+
+These are ready-made motions. The app writes each one as ordinary keyframes and effects on the layer, so the result stays
+editable. They live in code (`Motions.kt`), so the catalog is made by reading that file; the generator stops with an error if the file
+changes in a way it cannot read.
+
+### `ai/animations.json`
+
+- `limits`: `animationMs` = the shortest and longest In/Out animation, `loopMs` = the shortest and longest loop period, in ms.
+- `inOut`: animations a layer can have when it **appears (In)** and when it **leaves (Out)**. The same animation works for both.
+  - `category` is one of `categories`. `easing` is the curve used for **In**; **Out** uses its mirror image when the curve can be mirrored.
+  - `looks`: changes to the layer's own transform. Every look moves between the layer's normal ("rest") value and an "away" value.
+    In starts away and ends at rest; Out starts at rest and ends away.
+    - `{"property":"opacity","away":0}`: fades to or from 0.
+    - `{"property":"location","in":{x,y},"out":{x,y}}`: the away offset from the rest position, in project widths (x) and heights (y).
+      `slide-left` has `in` x = 1 (comes in from the right side) and `out` x = -1 (leaves to the left).
+    - `{"property":"scale","in":n,"out":n}`: the away scale as a multiple of the rest scale. A list `[x, y]` scales the axes differently.
+    - `{"property":"rotation","in":deg,"out":deg}`: the away rotation in degrees, added to the rest rotation.
+  - `effects`: effects added to the layer for the length of the animation. `effect` is an id from `effects-index.json`.
+    Each `animated` parameter goes from `rest` to `away` over an Out animation and from `away` to `rest` over an In animation.
+    `fixed` parameters stay the same.
+- `loops`: motions that repeat for as long as the layer is shown. Each is one `effect` with `fixed` parameters. A text value is a
+  formula: `hz` = 1000 ÷ the loop period in ms (cycles per second), `h` = the project height in pixels. For example
+  `"magnitude":"0.015 * h"` is 1.5% of the project height.
+
+### `ai/transitions.json`
+
+Transitions join two clips. `durationMs` is the shortest and longest.
+
+- `mode: "overlap"`: the two clips overlap in time for the whole transition. `mode: "cut"`: the transition runs half its length
+  before the cut and half after it, on each clip's own side.
+- `direction`: for slides, pushes and wipes, as named in the app.
+- `looks` (`slide`, `scale`, `rotate`, `fade`): which transform changes are used. `effects`: effect ids the transition uses.
+  Exact amounts live in the app; this file says what a transition is made of, not every number.
+
+### `ai/shapes.json`
+
+The 67 shapes in the shape picker: `name`, `kind` (the app's shape id), `fillType` and `properties` with each one's `type`
+(`float`, `vec2`, `bool`) and `default` value as text. Shapes drawn as strokes (such as Arc) also have `stroke`.
+
 ## Tools (add-ons)
 
-The effects are one half of what AbsentMotion can be taught. The other half is **tools**: small JavaScript add-ons that read and
+Effects are only part of what AbsentMotion can be taught. The next section covers animations, loops, transitions and shapes.
+After that come **tools**: small JavaScript add-ons that read and
 change the open project (`am.project`), work on videos and pictures (`am.trim`, `am.compress`, `am.frames`, `am.encode` ...) and
 keep their own files. Their full reference is [`TOOLS.md`](TOOLS.md). An AI that writes a tool should read that page and use
 only the permissions it needs.
@@ -97,4 +138,8 @@ only the permissions it needs.
 | `ai/effects-index.json` | One line per effect: start here |
 | `ai/effects/<category>[-n].json` | Full definitions, no shader code |
 | `ai/alight-map.json` | Alight Motion (and older `absent.*`) effect ids to AbsentMotion effect ids |
+| `ai/animations.json` | In/Out animations and loops |
+| `ai/transitions.json` | Transitions between clips |
+| `ai/shapes.json` | The shape picker |
+| `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` for the three files above |
 | `tools/gen_ai_catalog.py` | Makes and checks all of the above |

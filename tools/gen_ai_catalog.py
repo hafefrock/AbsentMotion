@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Builds the AI-readable catalog of AbsentMotion effects in docs/ai/.
 
-Reads the app's own effect definitions (shared/assets/effects/*.json) and writes compact, machine-readable files
-that an AI can load to learn every effect, its parameters, ranges, options and presets. Shader source (sksl) is
-left out. See docs/AI_TOOLSET.md for how to read the files.
+Reads the app's own definitions and writes compact, machine-readable files that an AI can load to learn what
+AbsentMotion can do: every effect with its parameters, ranges, options and presets (shared/assets/effects/*.json,
+shader source left out), plus animations, loops and transitions (Motions.kt) and shapes (shapes.xml, see
+ai_catalog_motion.py). See docs/AI_TOOLSET.md for how to read the files.
 
     python3 tools/gen_ai_catalog.py            # write docs/ai/
     python3 tools/gen_ai_catalog.py --check    # exit 1 if docs/ai/ is out of date (for CI)
@@ -13,6 +14,9 @@ import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_catalog_motion  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
@@ -29,6 +33,17 @@ EFFECT_KEYS = ("id", "name", "category", "since", "native", "description", "alia
 
 def dump(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def dump_lines(obj):
+    """Top-level keys on their own lines and one list item per line, so diffs and greps stay readable."""
+    rows = []
+    for key, value in obj.items():
+        if isinstance(value, list) and len(value) > 1 and all(isinstance(item, dict) for item in value):
+            rows.append(dump(key) + ":[\n" + ",\n".join(dump(item) for item in value) + "\n]")
+        else:
+            rows.append(dump(key) + ":" + dump(value))
+    return "{\n" + ",\n".join(rows) + "\n}\n"
 
 
 def first_sentence(text, limit=140):
@@ -153,6 +168,10 @@ def build(root):
             issues.append(f"foreign.json: '{full}' maps to unknown effect '{rule['to']}'")
     lines = [f"{dump(k)}:{dump(v)}" for k, v in mapping.items()]
     files["alight-map.json"] = dump({"schema": SCHEMA}).replace("}", "") + ',"map":{\n' + ",\n".join(lines) + "\n}}\n"
+    extra, more = ai_catalog_motion.build(root, known, SCHEMA)
+    issues.extend(more)
+    for name, data in extra.items():
+        files[name] = dump_lines(data)
     return files, issues
 
 
