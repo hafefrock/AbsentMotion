@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Builds the AI-readable catalog of AbsentMotion effects in docs/ai/.
+
+Reads the app's own effect definitions (shared/assets/effects/*.json) and writes compact, machine-readable files
+that an AI can load to learn every effect, its parameters, ranges, options and presets. Shader source (sksl) is
+left out. See docs/AI_TOOLSET.md for how to read the files.
+
+    python3 tools/gen_ai_catalog.py            # write docs/ai/
+    python3 tools/gen_ai_catalog.py --check    # exit 1 if docs/ai/ is out of date (for CI)
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+DEFAULT_ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = 1
+MAX_SHARD_BYTES = 60000
+PREFIXES = ("com.alightcreative.effects.", "com.alightcreative.effect.", "com.alightcreative.")
+CATEGORY_LABELS = {
+    "color": "Color & Light", "blur": "Blur", "distort": "Distort/Warp", "drawing": "Drawing & Edges",
+    "procedural": "Procedural", "key": "Matte/Mask/Key", "opacity": "Opacity/Visibility", "move": "Move/Transform",
+    "repeat": "Repeat", "3d": "3D", "text": "Text", "other": "Other",
+}
+EFFECT_KEYS = ("id", "name", "category", "since", "native", "description", "aliases", "params", "presets",
+               "shortcuts", "images")
+
+
+def dump(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def first_sentence(text, limit=140):
+    """First sentence of a description, for the index. The full text stays in the effect's own file."""
+    match = re.match(r"(.+?[.!?])(\s|$)", text.strip())
+    sentence = match.group(1) if match else text.strip()
+    return sentence if len(sentence) <= limit else sentence[:limit - 1].rstrip() + "\u2026"
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def validate(effect, issues):
+    eid = effect["id"]
+    ids = [p["id"] for p in effect["params"]]
+    for dup in sorted({i for i in ids if ids.count(i) > 1}):
+        issues.append(f"{eid}: parameter id '{dup}' is used twice")
+    for p in effect["params"]:
+        pid, ptype = p["id"], p["type"]
+        for dep in (p.get("when") or {}):
+            if dep not in ids:
+                issues.append(f"{eid}.{pid}: 'when' refers to unknown parameter '{dep}'")
+        if ptype == "choice":
+            options = p.get("options") or []
+            default = p.get("default")
+            if not options:
+                issues.append(f"{eid}.{pid}: choice without options")
+            elif not isinstance(default, int) or not 0 <= default < len(options):
+                issues.append(f"{eid}.{pid}: choice default {default!r} is outside 0..{len(options) - 1}")
+        elif ptype == "float" and "min" in p and "max" in p:
+            default = p.get("default")
+            if isinstance(default, (int, float)) and not p["min"] <= default <= p["max"]:
+                issues.append(f"{eid}.{pid}: default {default} is outside {p['min']}..{p['max']}")
+        elif ptype == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", str(p.get("default", ""))):
+            issues.append(f"{eid}.{pid}: color default {p.get('default')!r} is not #RRGGBB")
+
+
+def load_effects(root):
+    folder = root / "shared/assets/effects"
+    order = read_json(folder / "index.json")
+    if len(order) != len(set(order)):
+        sys.exit("error: index.json lists an effect twice")
+    effects, issues = [], []
+    for eid in order:
+        path = folder / (eid + ".json")
+        if not path.is_file():
+            sys.exit(f"error: index.json lists '{eid}' but {path.name} does not exist")
+        raw = read_json(path)
+        if raw.get("id") != eid:
+            sys.exit(f"error: {path.name} has id {raw.get('id')!r}, expected {eid!r}")
+        for key in ("name", "category", "description", "params"):
+            if key not in raw:
+                sys.exit(f"error: {path.name} has no '{key}'")
+        effect = {key: raw[key] for key in EFFECT_KEYS if key in raw}
+        validate(effect, issues)
+        effects.append(effect)
+    return effects, issues
+
+
+def shards_for(category, effects):
+    """Splits one category into files of at most MAX_SHARD_BYTES, keeping the app's effect order."""
+    chunks, current, size = [], [], 0
+    for effect in effects:
+        line = dump(effect)
+        if current and size + len(line) > MAX_SHARD_BYTES:
+            chunks.append(current)
+            current, size = [], 0
+        current.append(line)
+        size += len(line) + 2
+    if current:
+        chunks.append(current)
+    names = [f"effects/{category}.json"] if len(chunks) == 1 else [f"effects/{category}-{n + 1}.json" for n in range(len(chunks))]
+    return names, chunks
+
+
+def build(root):
+    effects, issues = load_effects(root)
+    version = ""
+    props = root / "version.properties"
+    if props.is_file():
+        match = re.search(r"^versionName=(.+)$", props.read_text(encoding="utf-8"), re.M)
+        version = match.group(1).strip() if match else ""
+
+    categories = []
+    for effect in effects:
+        if effect["category"] not in categories:
+            categories.append(effect["category"])
+
+    files, where, meta = {}, {}, []
+    for category in categories:
+        members = [e for e in effects if e["category"] == category]
+        names, chunks = shards_for(category, members)
+        start = 0
+        for name, chunk in zip(names, chunks):
+            for effect in members[start:start + len(chunk)]:
+                where[effect["id"]] = name
+            start += len(chunk)
+            head = dump({"schema": SCHEMA, "category": category, "label": CATEGORY_LABELS.get(category, category)})[:-1]
+            files[name] = head + ',"effects":[\n' + ",\n".join(chunk) + "\n]}\n"
+        meta.append({"id": category, "label": CATEGORY_LABELS.get(category, category), "count": len(members), "files": names})
+
+    lines = []
+    for effect in effects:
+        row = {"id": effect["id"], "name": effect["name"], "category": effect["category"]}
+        if "since" in effect:
+            row["since"] = effect["since"]
+        row["summary"] = first_sentence(effect["description"])
+        row["params"] = len(effect["params"])
+        row["file"] = where[effect["id"]]
+        lines.append(dump(row))
+    head = dump({"schema": SCHEMA, "app": "AbsentMotion", "version": version, "effectCount": len(effects),
+                 "categories": meta})[:-1]
+    files["effects-index.json"] = head + ',"effects":[\n' + ",\n".join(lines) + "\n]}\n"
+
+    foreign = read_json(root / "shared/assets/effects/foreign.json")
+    known = {e["id"] for e in effects}
+    mapping = {}
+    for full, rule in sorted(foreign.items()):
+        mapping[full] = rule["to"]
+        if rule["to"] not in known:
+            issues.append(f"foreign.json: '{full}' maps to unknown effect '{rule['to']}'")
+    lines = [f"{dump(k)}:{dump(v)}" for k, v in mapping.items()]
+    files["alight-map.json"] = dump({"schema": SCHEMA}).replace("}", "") + ',"map":{\n' + ",\n".join(lines) + "\n}}\n"
+    return files, issues
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="repository root (default: this script's repository)")
+    parser.add_argument("--out", type=Path, help="output folder (default: <root>/docs/ai)")
+    parser.add_argument("--check", action="store_true", help="do not write; exit 1 if the files differ from what would be written")
+    args = parser.parse_args()
+    out = args.out or args.root / "docs/ai"
+    files, issues = build(args.root)
+
+    for issue in issues:
+        print("warning:", issue, file=sys.stderr)
+    for name, text in files.items():
+        if len(text.encode("utf-8")) > 128000:
+            print(f"warning: {name} is {len(text.encode('utf-8'))} bytes", file=sys.stderr)
+
+    if args.check:
+        stale = [n for n, t in files.items() if not (out / n).is_file() or (out / n).read_text(encoding="utf-8") != t]
+        extra = sorted(str(p.relative_to(out)) for p in (out / "effects").glob("*.json") if str(p.relative_to(out)) not in files) if (out / "effects").is_dir() else []
+        for name in stale + extra:
+            print("out of date:", name)
+        print("docs/ai is up to date" if not stale and not extra else "run: python3 tools/gen_ai_catalog.py")
+        return 1 if stale or extra else 0
+
+    (out / "effects").mkdir(parents=True, exist_ok=True)
+    for old in (out / "effects").glob("*.json"):
+        if str(old.relative_to(out)) not in files:
+            old.unlink()
+    for name, text in files.items():
+        (out / name).write_text(text, encoding="utf-8", newline="\n")
+    print(f"wrote {len(files)} files to {out} ({sum(1 for n in files if n.startswith('effects/'))} effect files)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
