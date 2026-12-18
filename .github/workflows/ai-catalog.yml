@@ -1,0 +1,60 @@
+name: ai-catalog
+
+# Fails when docs/ai/ no longer matches the app's source files. Fix: python3 tools/gen_ai_catalog.py
+on:
+  pull_request:
+    paths:
+      - 'docs/ai/**'
+      - 'tools/gen_ai_catalog.py'
+      - 'tools/ai_catalog_*.py'
+      - 'shared/assets/effects/**'
+      - 'shared/assets/fonts/**'
+      - 'shared/assets/shapes.xml'
+      - 'shared/res/values/strings.xml'
+      - 'shared/kotlin/app/absentmotion/model/Motions.kt'
+      - 'shared/kotlin/app/absentmotion/model/VideoTiming.kt'
+      - 'shared/kotlin/app/absentmotion/model/CameraRig.kt'
+      - 'shared/kotlin/app/absentmotion/fonts/FontCatalog.kt'
+      - 'shared/kotlin/app/absentmotion/export/ExportOptions.kt'
+      - 'shared/kotlin/app/absentmotion/audio/AudioFx.kt'
+      - 'shared/kotlin/app/absentmotion/effects/Palettes.kt'
+      - 'shared/kotlin/app/absentmotion/library/PaletteLibrary.kt'
+      - 'shared/kotlin/app/absentmotion/tools/ToolPlans.kt'
+      - 'shared/kotlin/app/absentmotion/tools/CompressPlan.kt'
+      - '.github/workflows/ai-catalog.yml'
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'docs/ai/**'
+      - 'tools/gen_ai_catalog.py'
+      - 'tools/ai_catalog_*.py'
+      - 'shared/assets/effects/**'
+      - 'shared/assets/fonts/**'
+      - 'shared/assets/shapes.xml'
+      - 'shared/res/values/strings.xml'
+      - 'shared/kotlin/app/absentmotion/model/Motions.kt'
+      - 'shared/kotlin/app/absentmotion/model/VideoTiming.kt'
+      - 'shared/kotlin/app/absentmotion/model/CameraRig.kt'
+      - 'shared/kotlin/app/absentmotion/fonts/FontCatalog.kt'
+      - 'shared/kotlin/app/absentmotion/export/ExportOptions.kt'
+      - 'shared/kotlin/app/absentmotion/audio/AudioFx.kt'
+      - 'shared/kotlin/app/absentmotion/effects/Palettes.kt'
+      - 'shared/kotlin/app/absentmotion/library/PaletteLibrary.kt'
+      - 'shared/kotlin/app/absentmotion/tools/ToolPlans.kt'
+      - 'shared/kotlin/app/absentmotion/tools/CompressPlan.kt'
+      - '.github/workflows/ai-catalog.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check that docs/ai is up to date
+        run: python3 tools/gen_ai_catalog.py --check
