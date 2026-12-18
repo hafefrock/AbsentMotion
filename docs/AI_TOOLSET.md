@@ -198,4 +198,3 @@ only the permissions it needs.
 | `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` |
 | `tools/ai_catalog_app.py` | Reads the font, export, audio, preset, palette and tool sources |
 | `tools/gen_ai_catalog.py` | Makes and checks all of the above |
-| `.github/workflows/ai-catalog.yml` | Runs the check when a source file or the catalog changes |
