@@ -120,13 +120,61 @@ Transitions join two clips. `durationMs` is the shortest and longest.
 
 ### `ai/shapes.json`
 
-The 67 shapes in the shape picker: `name`, `kind` (the app's shape id), `fillType` and `properties` with each one's `type`
+The shapes in the shape picker: `name`, `kind` (the app's shape id), `fillType` and `properties` with each one's `type`
 (`float`, `vec2`, `bool`) and `default` value as text. Shapes drawn as strokes (such as Arc) also have `stroke`.
+
+## Export (`ai/export.json`)
+
+What the export screen offers, so an AI can choose settings that the app accepts.
+
+- `video`: `resolutionsShortSide` (label and the short side in pixels), `frameRates`, `codecs` and `containers`.
+  - A container lists the `videoCodecs` and `audioCodecs` it can hold. Only those pairs are offered.
+  - `bitsVsH264` is the bitrate a codec needs compared with H.264 (1.0). `minAndroidApiInMp4Mov` is the lowest Android version (API level) that can
+    use that codec in MP4 or MOV, when there is one.
+  - `clearBackgroundPossibleWith` says which codecs can export a transparent background.
+- `gif`: `maxShortSide` and `frameRates`.
+- `audio`: `codecs`, `bitratesKbps` and `sampleRates` for the sound inside a video; `audioOnlyFormats` for exporting sound alone
+  (`lossless` says whether the format is lossless).
+- `images`: single-frame formats (`alpha` = can be transparent, `lossy`) and the `qualities` offered for lossy ones.
+- `smoothing`: frame interpolation `methods`, strength `levels` and `motionBlurShutterDegrees` (shutter angle for each motion blur setting).
+
+## Audio (`ai/audio.json`)
+
+- `effects`: the audio effects of an audio layer or video clip (equalizer, filters, reverb, echo, compressor, noise gate, pitch, voice filter ...).
+  Each has an `id` and `params` written like effect parameters: `min`, `max`, `default`, `unit`, `log: true` when the slider is logarithmic,
+  and `choices` (send the index) for options.
+- `presets`: ready-made chains. `effects` is a list of `{effect, params}` in order; only the listed parameters differ from the defaults.
+- `voicePresets`: settings for the `voice` effect only.
+
+## Speed ramps and camera moves (`ai/presets.json`)
+
+- `speedRamps.presets`: each has `points` of `[position in the clip from 0 to 1, speed multiplier]`.
+- `cameraMoves`: the one-tap moves for a camera layer (`id` and `label`).
+
+## Palettes (`ai/palettes.json`)
+
+- `effectPalettes.presets`: color lists for effects that take a palette (such as Palette Map), written as `#RRGGBB`. In an effect's setting the
+  list is hex values without `#`, separated by spaces.
+- `colorPickerPalettes`: the palettes that come with every color picker.
+
+## Fonts (`ai/fonts.json`)
+
+`bundled` lists the font families that ship inside the app and work offline: `family`, `category`, the `languages` it covers and its `styles`
+(`weight` 100 to 900 and `italic`). The app has an online library of more families that is downloaded on demand; it is not in this catalog.
+
+## Built-in tools (`ai/builtin-tools.json`)
+
+The limits of the tools that come with the app: Trim, Make a GIF, Extract Audio and Compress (levels, Discord size limits, custom sizes).
+Times are in milliseconds and sizes in bytes. The Video Downloader has no entry. To automate the open project, write a tool (next section).
+
+## Not in the catalog
+
+Effects from the effect packs (More Effects) and everything from Community (effects and tools), because they are downloaded and differ per person.
+The online font library is left out for the same reason. Editor settings that none of the sections above cover are not described here.
 
 ## Tools (add-ons)
 
-Effects are only part of what AbsentMotion can be taught. The next section covers animations, loops, transitions and shapes.
-After that come **tools**: small JavaScript add-ons that read and
+Beyond the catalog files, AbsentMotion can be extended with **tools**: small JavaScript add-ons that read and
 change the open project (`am.project`), work on videos and pictures (`am.trim`, `am.compress`, `am.frames`, `am.encode` ...) and
 keep their own files. Their full reference is [`TOOLS.md`](TOOLS.md). An AI that writes a tool should read that page and use
 only the permissions it needs.
@@ -141,5 +189,13 @@ only the permissions it needs.
 | `ai/animations.json` | In/Out animations and loops |
 | `ai/transitions.json` | Transitions between clips |
 | `ai/shapes.json` | The shape picker |
-| `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` for the three files above |
+| `ai/export.json` | Export formats, codecs, resolutions, frame rates |
+| `ai/audio.json` | Audio effects, audio presets, voice presets |
+| `ai/presets.json` | Speed ramps and camera moves |
+| `ai/palettes.json` | Effect palettes and color picker palettes |
+| `ai/fonts.json` | The fonts that ship inside the app |
+| `ai/builtin-tools.json` | Limits of the built-in tools |
+| `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` |
+| `tools/ai_catalog_app.py` | Reads the font, export, audio, preset, palette and tool sources |
 | `tools/gen_ai_catalog.py` | Makes and checks all of the above |
+| `.github/workflows/ai-catalog.yml` | Runs the check when a source file or the catalog changes |

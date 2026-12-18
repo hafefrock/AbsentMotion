@@ -3,8 +3,9 @@
 
 Reads the app's own definitions and writes compact, machine-readable files that an AI can load to learn what
 AbsentMotion can do: every effect with its parameters, ranges, options and presets (shared/assets/effects/*.json,
-shader source left out), plus animations, loops and transitions (Motions.kt) and shapes (shapes.xml, see
-ai_catalog_motion.py). See docs/AI_TOOLSET.md for how to read the files.
+shader source left out), plus animations, loops and transitions (Motions.kt), shapes (shapes.xml), bundled
+fonts, export options, audio effects, speed and camera presets, palettes and built-in tool limits (see
+ai_catalog_motion.py and ai_catalog_app.py). See docs/AI_TOOLSET.md for how to read the files.
 
     python3 tools/gen_ai_catalog.py            # write docs/ai/
     python3 tools/gen_ai_catalog.py --check    # exit 1 if docs/ai/ is out of date (for CI)
@@ -16,6 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_catalog_app  # noqa: E402
 import ai_catalog_motion  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
@@ -120,11 +122,12 @@ def shards_for(category, effects):
     return names, chunks
 
 
-def build(root):
+def build(root, version=None):
+    """version: write this app version into the index (check mode keeps the one already in docs/ai)."""
     effects, issues = load_effects(root)
-    version = ""
     props = root / "version.properties"
-    if props.is_file():
+    version = version or ""
+    if not version and props.is_file():
         match = re.search(r"^versionName=(.+)$", props.read_text(encoding="utf-8"), re.M)
         version = match.group(1).strip() if match else ""
 
@@ -170,7 +173,9 @@ def build(root):
     files["alight-map.json"] = dump({"schema": SCHEMA}).replace("}", "") + ',"map":{\n' + ",\n".join(lines) + "\n}}\n"
     extra, more = ai_catalog_motion.build(root, known, SCHEMA)
     issues.extend(more)
-    for name, data in extra.items():
+    more_data, more = ai_catalog_app.build(root, SCHEMA)
+    issues.extend(more)
+    for name, data in {**extra, **more_data}.items():
         files[name] = dump_lines(data)
     return files, issues
 
@@ -182,7 +187,10 @@ def main():
     parser.add_argument("--check", action="store_true", help="do not write; exit 1 if the files differ from what would be written")
     args = parser.parse_args()
     out = args.out or args.root / "docs/ai"
-    files, issues = build(args.root)
+    recorded = None
+    if args.check and (out / "effects-index.json").is_file():
+        recorded = json.loads((out / "effects-index.json").read_text(encoding="utf-8")).get("version")
+    files, issues = build(args.root, recorded)
 
     for issue in issues:
         print("warning:", issue, file=sys.stderr)
@@ -196,6 +204,10 @@ def main():
         for name in stale + extra:
             print("out of date:", name)
         print("docs/ai is up to date" if not stale and not extra else "run: python3 tools/gen_ai_catalog.py")
+        props = args.root / "version.properties"
+        match = re.search(r"^versionName=(.+)$", props.read_text(encoding="utf-8"), re.M) if props.is_file() else None
+        if match and recorded and match.group(1).strip() != recorded:
+            print(f"note: the catalog was made for app version {recorded}; the app is now {match.group(1).strip()} (the version alone is not checked)")
         return 1 if stale or extra else 0
 
     (out / "effects").mkdir(parents=True, exist_ok=True)
