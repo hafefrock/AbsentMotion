@@ -1,0 +1,12 @@
+{
+"speedRamps":{"note":"Each point is [position in the clip from 0 to 1, speed multiplier].","presets":[{"id":"Montage","label":"Montage","points":[[0,1],[0.25,2.5],[0.5,0.6],[0.75,2.5],[1,1]]},{"id":"Hero","label":"Hero","points":[[0,2.5],[0.4,0.3],[0.6,0.3],[1,2.5]]},{"id":"Bullet","label":"Bullet","points":[[0,3],[0.3,0.2],[0.7,0.2],[1,3]]},{"id":"JumpCut","label":"Jump Cut","points":[[0,1],[0.4,1],[0.5,4],[0.6,1],[1,1]]},{"id":"FlashIn","label":"Flash In","points":[[0,4],[0.4,1],[1,1]]},{"id":"FlashOut","label":"Flash Out","points":[[0,1],[0.6,1],[1,4]]}]},
+"cameraMoves":[
+{"id":"push-in","label":"Push In"},
+{"id":"pull-out","label":"Pull Out"},
+{"id":"orbit","label":"Orbit"},
+{"id":"pan","label":"Pan"},
+{"id":"dolly-zoom","label":"Dolly Zoom"},
+{"id":"handheld","label":"Handheld"}
+],
+"schema":1
+}
