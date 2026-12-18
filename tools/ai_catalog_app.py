@@ -19,6 +19,10 @@ PALETTES = BASE + "effects/Palettes.kt"
 PICKER_PALETTES = BASE + "library/PaletteLibrary.kt"
 TOOL_PLANS = BASE + "tools/ToolPlans.kt"
 COMPRESS = BASE + "tools/CompressPlan.kt"
+BLENDING = BASE + "ui/editor/panels/BlendingPanel.kt"
+DRAWING = BASE + "model/DrawingModel.kt"
+DRAWING_UI = BASE + "ui/editor/DrawingEditor.kt"
+KEYFRAMES = BASE + "model/Keyframes.kt"
 FONT_ASSETS = "shared/assets/fonts"
 
 
@@ -329,6 +333,75 @@ def build_tools(root):
                          "customVideoSides": kotlin_list(compress, "CustomVideoSides"), "minVideoBitrate": const(compress, "MIN_VIDEO_BITRATE")}}
 
 
+def build_style(root, strings, issues):
+    # Blend modes
+    panel = source(root, BLENDING)
+    block = panel[panel.index("private val Categories"):]
+    block = block[:block.index("\n)\n") + 2]
+    blend = []
+    for item in split_top(call_at(block, block.index("listOf("))):
+        match = re.fullmatch(r"(R\.string\.\w+) to listOf\((.*)\)", item.strip(), flags=re.S)
+        if not match:
+            fail(f"cannot read blend category '{item[:50]}'")
+        modes = [{"id": m.group(1), "label": label_of(strings, m.group(2), issues)}
+                 for m in re.finditer(r'Mode\("([\w-]+)", (R\.string\.\w+)\)', match.group(2))]
+        blend.append({"category": label_of(strings, match.group(1), issues), "modes": modes})
+    declared = len(re.findall(r'Mode\("', block))
+    if declared != sum(len(c["modes"]) for c in blend):
+        issues.append("blend modes: some entries could not be read")
+
+    # Brush presets
+    drawing = source(root, DRAWING)
+    head = drawing[drawing.index("data class BrushLook("):]
+    head = head[:head.index(") {")]
+    defaults = {}
+    for name, default in re.findall(r"val (\w+): \w+\?? = ([^,]+?)(?:,|\s*$)", head.replace("\n", " ")):
+        defaults[name] = number(default) if number(default) is not None else None
+    ui = source(root, DRAWING_UI)
+    labels = dict(re.findall(r"BrushPreset\.(\w+) -> (R\.string\.\w+)", ui))
+    presets = []
+    for entry, args in enum_entries(drawing, "BrushPreset"):
+        row = {"id": entry, "label": label_of(strings, labels[entry], issues) if entry in labels else entry, "hardness": value(args[1])}
+        if args[0].strip() == "null":
+            row["look"] = None
+        else:
+            call = split_top(call_at(args[0], 0))
+            look = dict(defaults)
+            look["brush"] = quoted(call[0])
+            for extra in call[1:]:
+                key, val = re.fullmatch(r"(\w+)\s*=\s*(.+)", extra).groups()
+                look[key] = value(val)
+            row["look"] = {k: v for k, v in look.items() if v is not None}
+        presets.append(row)
+    if entry not in labels:
+        issues.append("brush preset without a label")
+    tools = [{"id": e, "xml": quoted(a[0])} for e, a in enum_entries(drawing, "DrawTool")]
+
+    # Easing presets
+    keys = source(root, KEYFRAMES)
+    block = keys[keys.index("val families: List<List<EasingPreset>>"):]
+    block = block[:block.index("\n    )\n") + 6]
+    families = []
+    for family in split_top(call_at(block, block.index("listOf("))):
+        rows = []
+        for item in split_top(call_at(family, 0)):
+            args = split_top(call_at(item, 0))
+            label = args[0].replace("BEZIER", "R.string.keyframe_easing_cubic_bezier")
+            if args[1].strip() == "Easing.Linear":
+                kind, params = "linear", []
+            else:
+                easing = split_top(call_at(args[1], 0))
+                kind = quoted(easing[0])
+                params = [number(x) for x in re.findall(r"-?[\d.]+f", easing[1])]
+            rows.append({"label": label_of(strings, label, issues), "type": kind, "params": params})
+        families.append(rows)
+    return {"blendModes": {"note": "Send the `id` as the layer's blending mode.", "categories": blend},
+            "brushPresets": {"note": "Brush size at pressure p (0 to 1) is minSize + (1 - minSize) * p^curve, as a share of the brush width. The other values are as named in the app; `look` is null for the plain pen.",
+                             "drawTools": tools, "presets": presets},
+            "easingPresets": {"note": "Presets of the keyframe easing editor, in groups. An easing is written as its type followed by its numbers, for example `cubicBezier 0.42 0 0.58 1`.",
+                              "groups": families}}
+
+
 def build(root, schema):
     """Returns ({file name: data}, issues)."""
     issues = []
@@ -340,6 +413,7 @@ def build(root, schema):
         "presets.json": build_presets(root, strings, issues),
         "palettes.json": build_palettes(root, strings, issues),
         "builtin-tools.json": build_tools(root),
+        "style.json": build_style(root, strings, issues),
     }
     for payload in data.values():
         payload["schema"] = schema

@@ -4,7 +4,8 @@
 Reads the app's own definitions and writes compact, machine-readable files that an AI can load to learn what
 AbsentMotion can do: every effect with its parameters, ranges, options and presets (shared/assets/effects/*.json,
 shader source left out), plus animations, loops and transitions (Motions.kt), shapes (shapes.xml), bundled
-fonts, export options, audio effects, speed and camera presets, palettes and built-in tool limits (see
+fonts, export options, audio effects, speed and camera presets, palettes, built-in tool limits, blend modes,
+brush and easing presets (see
 ai_catalog_motion.py and ai_catalog_app.py). See docs/AI_TOOLSET.md for how to read the files.
 
     python3 tools/gen_ai_catalog.py            # write docs/ai/

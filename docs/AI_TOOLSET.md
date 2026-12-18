@@ -162,6 +162,15 @@ What the export screen offers, so an AI can choose settings that the app accepts
 `bundled` lists the font families that ship inside the app and work offline: `family`, `category`, the `languages` it covers and its `styles`
 (`weight` 100 to 900 and `italic`). The app has an online library of more families that is downloaded on demand; it is not in this catalog.
 
+## Blend modes, brushes and easing (`ai/style.json`)
+
+- `blendModes.categories`: every blending mode the layer panel offers, grouped as the app groups them. A layer's mode is stored as the `id`
+  in its `blending` attribute; `normal` is the default.
+- `brushPresets`: the freehand drawing tools (`drawTools`) and the brush presets. `look` has the full brush settings with every default filled in
+  (`null` for the plain pen). The brush size at pressure p (0 to 1) is `minSize + (1 - minSize) * p^curve`, as a share of the brush width.
+- `easingPresets.groups`: the presets of the keyframe easing editor. An easing is written as its `type` followed by its numbers, for example
+  `cubicBezier 0.42 0 0.58 1`. Only the presets are described, not what every number of each type means.
+
 ## Built-in tools (`ai/builtin-tools.json`)
 
 The limits of the tools that come with the app: Trim, Make a GIF, Extract Audio and Compress (levels, Discord size limits, custom sizes).
@@ -195,6 +204,7 @@ only the permissions it needs.
 | `ai/palettes.json` | Effect palettes and color picker palettes |
 | `ai/fonts.json` | The fonts that ship inside the app |
 | `ai/builtin-tools.json` | Limits of the built-in tools |
+| `ai/style.json` | Blend modes, brush presets, easing presets |
 | `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` |
-| `tools/ai_catalog_app.py` | Reads the font, export, audio, preset, palette and tool sources |
+| `tools/ai_catalog_app.py` | Reads the font, export, audio, preset, palette, tool, blend, brush and easing sources |
 | `tools/gen_ai_catalog.py` | Makes and checks all of the above |
