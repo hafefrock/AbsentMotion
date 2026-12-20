@@ -89,7 +89,8 @@ def when_lists(text, func):
     return {m.group(1): re.findall(r"\w+\.(\w+)", m.group(2)) for m in re.finditer(r"\w+\.(\w+) -> listOf\(([^)]*)\)", body)}
 
 
-def build_fonts(root, issues):
+def read_fonts(root):
+    """Every family in the font catalog, each with `bundled` (ships inside the app) set."""
     text = source(root, FONT_CATALOG)
     categories = {int(k): v for k, v in re.findall(r'(\d+) to "([^"]+)"', text[text.index("val categories ="):text.index("val languages =")])}
     languages = {int(k): v for k, v in re.findall(r'(\d+) to "([^"]+)"', text[text.index("val languages ="):text.index("val entries:")])}
@@ -97,19 +98,23 @@ def build_fonts(root, issues):
         fail("font categories or languages not found")
     block = text[text.index('families = """') + len('families = """'):]
     block = block[:block.index('"""')]
-    fonts, total = [], 0
+    rows = []
     for line in block.strip().splitlines():
         fields = line.split("|")
         if len(fields) != 5:
             fail(f"font line '{line}' has {len(fields)} fields")
-        total += 1
-        if fields[4] != "1":
-            continue
         styles = []
         for variant in (int(v) for v in fields[3].split(",")):
             styles.append({"weight": variant % 10 * 100, "italic": variant > 9})
-        fonts.append({"family": fields[0], "category": categories[int(fields[1])],
-                      "languages": [languages[int(n)] for n in fields[2].split(",")], "styles": styles})
+        rows.append({"family": fields[0], "category": categories[int(fields[1])],
+                     "languages": [languages[int(n)] for n in fields[2].split(",")], "styles": styles, "bundled": fields[4] == "1"})
+    return rows
+
+
+def build_fonts(root, issues):
+    rows = read_fonts(root)
+    total = len(rows)
+    fonts = [{k: v for k, v in row.items() if k != "bundled"} for row in rows if row["bundled"]]
     folders = {p.name for p in (root / FONT_ASSETS).iterdir() if p.is_dir()}
     for font in fonts:
         folder = re.sub(r"[^A-Za-z0-9]", "", font["family"])
