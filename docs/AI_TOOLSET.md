@@ -176,10 +176,36 @@ What the export screen offers, so an AI can choose settings that the app accepts
 The limits of the tools that come with the app: Trim, Make a GIF, Extract Audio and Compress (levels, Discord size limits, custom sizes).
 Times are in milliseconds and sizes in bytes. The Video Downloader has no entry. To automate the open project, write a tool (next section).
 
+## Downloadable content (`ai/downloadable.json`, `ai/packs/`)
+
+Everything in this section is **not installed by default**: the app downloads it when the person chooses it. Prefer the built-in effects and the bundled fonts. If you pick something from here, tell the person which pack or font has to be downloaded first.
+
+- **Effect packs (More Effects).** `ai/downloadable.json` lists the packs (id, creator, description, effect count, licences, authors, parameter types, file names). The effects themselves are in `ai/packs/<pack>-<n>.json`, in the same format as `ai/effects/` plus `author`, `licence` and `usesImages`. An effect id is `<pack id>.<effect>`, for example `toji-motion.2d-tunnel`. Shader code, embedded images and render passes are left out (`usesImages` counts the images an effect carries).
+- **The `wheel` parameter type** appears only in Ultra Motion.
+- **Online fonts.** `onlineFonts.families` in `ai/downloadable.json` lists the Google Fonts families the app downloads when they are chosen.
+- **Community.** Effects and tools shared in the Community tab change over time and are not listed.
+
+### Licences and credit
+
+The packs are made by different people and have different licences. Each effect keeps its own `author` and `licence`; that is the one that applies to it, not the licence of this repository.
+
+| Pack | Effects | Licence given | Credit |
+|---|---|---|---|
+| `toji-motion` | 286 | GPL-3.0 | Toji Motion and Tanryu, collected by anxyis (anxy-patches) |
+| `ultra-motion` | 209 | none given | Collected by Ultra Motion from many modders (github.com/Hibandd122/AlightMotionUltra) |
+| `studio-fx` | 247 | CC BY 4.0 | Effect list from krutkrutaya's pull request #81, shaders written by the AbsentMotion team |
+| `compositor-fx` | 147 | CC BY 4.0 | Effect list from krutkrutaya's pull request #81, shaders written by the AbsentMotion team |
+| `classic-fx` | 69 | CC BY 4.0 | Effect list from krutkrutaya's pull request #81, shaders written by the AbsentMotion team |
+
+When you reuse or quote the parameter lists of these effects, keep the author and licence with them. "None given" means the creator did not state a licence, so do not assume one.
+
+### Updating
+
+These files come from the packs published in the Community repository, so the generator needs internet for them: `python3 tools/gen_ai_catalog.py --packs`. It checks every pack against the size and SHA-256 in `shared/assets/effect-packs.json`. `--check` works offline and fails when the pack list, an effect id or the font catalog no longer matches these files.
+
 ## Not in the catalog
 
-Effects from the effect packs (More Effects) and everything from Community (effects and tools), because they are downloaded and differ per person.
-The online font library is left out for the same reason. Editor settings that none of the sections above cover are not described here.
+Community effects and tools (see above). Editor settings that none of the sections above cover are not described here.
 
 ## Tools (add-ons)
 
@@ -205,6 +231,9 @@ only the permissions it needs.
 | `ai/fonts.json` | The fonts that ship inside the app |
 | `ai/builtin-tools.json` | Limits of the built-in tools |
 | `ai/style.json` | Blend modes, brush presets, easing presets |
+| `ai/downloadable.json` | Effect packs, online fonts and Community: what has to be downloaded first |
+| `ai/packs/<pack>-<n>.json` | Parameters of every pack effect, with author and licence, no shader code |
+| `tools/ai_catalog_packs.py` | Downloads and reads the effect packs |
 | `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` |
 | `tools/ai_catalog_app.py` | Reads the font, export, audio, preset, palette, tool, blend, brush and easing sources |
 | `tools/gen_ai_catalog.py` | Makes and checks all of the above |
