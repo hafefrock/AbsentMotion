@@ -10,6 +10,7 @@ on:
       - 'shared/assets/effects/**'
       - 'shared/assets/fonts/**'
       - 'shared/assets/shapes.xml'
+      - 'shared/assets/effect-packs.json'
       - 'shared/res/values/strings.xml'
       - 'shared/kotlin/app/absentmotion/model/Motions.kt'
       - 'shared/kotlin/app/absentmotion/model/VideoTiming.kt'
@@ -37,6 +38,7 @@ on:
       - 'shared/assets/effects/**'
       - 'shared/assets/fonts/**'
       - 'shared/assets/shapes.xml'
+      - 'shared/assets/effect-packs.json'
       - 'shared/res/values/strings.xml'
       - 'shared/kotlin/app/absentmotion/model/Motions.kt'
       - 'shared/kotlin/app/absentmotion/model/VideoTiming.kt'
@@ -66,4 +68,3 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Check that docs/ai is up to date
         run: python3 tools/gen_ai_catalog.py --check
-        
