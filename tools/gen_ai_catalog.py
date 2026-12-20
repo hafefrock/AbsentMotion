@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_catalog_app  # noqa: E402
 import ai_catalog_motion  # noqa: E402
+import ai_catalog_packs  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
@@ -186,8 +187,24 @@ def main():
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="repository root (default: this script's repository)")
     parser.add_argument("--out", type=Path, help="output folder (default: <root>/docs/ai)")
     parser.add_argument("--check", action="store_true", help="do not write; exit 1 if the files differ from what would be written")
+    parser.add_argument("--packs", action="store_true", help="download the effect packs and write docs/ai/packs/ and docs/ai/downloadable.json (needs internet)")
+    parser.add_argument("--community-url", help="raw URL of the Community repository (default: taken from AboutScreen.kt)")
     args = parser.parse_args()
     out = args.out or args.root / "docs/ai"
+    if args.packs:
+        files, issues = ai_catalog_packs.build(args.root, SCHEMA, ai_catalog_packs.community_url(args.root, args.community_url))
+        for issue in issues:
+            print("warning:", issue, file=sys.stderr)
+        (out / "packs").mkdir(parents=True, exist_ok=True)
+        for old in (out / "packs").glob("*.json"):
+            if f"packs/{old.name}" not in files:
+                old.unlink()
+        for name, text in files.items():
+            (out / name).write_text(text, encoding="utf-8", newline="\n")
+            if len(text.encode("utf-8")) > 128000:
+                print(f"warning: {name} is {len(text.encode('utf-8'))} bytes", file=sys.stderr)
+        print(f"wrote {len(files)} files ({len(files) - 1} pack files + downloadable.json) to {out}")
+        return 1 if issues else 0
     recorded = None
     if args.check and (out / "effects-index.json").is_file():
         recorded = json.loads((out / "effects-index.json").read_text(encoding="utf-8")).get("version")
@@ -204,12 +221,17 @@ def main():
         extra = sorted(str(p.relative_to(out)) for p in (out / "effects").glob("*.json") if str(p.relative_to(out)) not in files) if (out / "effects").is_dir() else []
         for name in stale + extra:
             print("out of date:", name)
-        print("docs/ai is up to date" if not stale and not extra else "run: python3 tools/gen_ai_catalog.py")
+        packs = ai_catalog_packs.check(args.root, out)
+        for problem in packs:
+            print("out of date:", problem)
+        if packs:
+            print("run: python3 tools/gen_ai_catalog.py --packs")
+        print("docs/ai is up to date" if not stale and not extra and not packs else "run: python3 tools/gen_ai_catalog.py")
         props = args.root / "version.properties"
         match = re.search(r"^versionName=(.+)$", props.read_text(encoding="utf-8"), re.M) if props.is_file() else None
         if match and recorded and match.group(1).strip() != recorded:
             print(f"note: the catalog was made for app version {recorded}; the app is now {match.group(1).strip()} (the version alone is not checked)")
-        return 1 if stale or extra else 0
+        return 1 if stale or extra or packs else 0
 
     (out / "effects").mkdir(parents=True, exist_ok=True)
     for old in (out / "effects").glob("*.json"):
