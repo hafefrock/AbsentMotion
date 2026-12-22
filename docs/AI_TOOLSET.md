@@ -203,9 +203,34 @@ When you reuse or quote the parameter lists of these effects, keep the author an
 
 These files come from the packs published in the Community repository, so the generator needs internet for them: `python3 tools/gen_ai_catalog.py --packs`. It checks every pack against the size and SHA-256 in `shared/assets/effect-packs.json`. `--check` works offline and fails when the pack list, an effect id or the font catalog no longer matches these files.
 
+## AI features (`ai/ai-features.json`)
+
+Every AI feature runs on the device, after the person has downloaded its model once; nothing is uploaded. If the model is missing, the app asks to download it first, so say so when you suggest one. `models` lists every model with its licence, files and size; the features point at them by `id`.
+
+- `actions`: the AI actions in the editor (Remove Background, Reduce Noise, Remove Background (video), Smooth Slowmo, Enhance, Remove Object, Split into layers). `needs` is the layer the person has to select, `offered` says when the action is shown at all (background removal needs the native engine library), and `note` means an earlier AI change on the same layer has to be undone first. Reverse is listed but never offered as an AI action.
+- `layerChanges`: the mark an action leaves on a layer, and which attribute it changes.
+- `removeBackground`, `removeNoise`, `removeObject`, `splitLayers`: the choices each has (quality, noise source) and the models they use. `<size>` in a text stands for the model's download size.
+- `enhance`: the four modes with the largest clip size each accepts (`maxShortSide`), the options, and which model a run uses (`modelChoice`, first matching rule wins).
+- `smoothSlowmo`: Low, Medium and High, each with its model. The same levels are used for AI frame interpolation in export.
+- `captions`: the style fields with their defaults, the positions, 30 languages plus `auto`, and the two speech models. The high-precision model needs a phone with at least 5 GiB of RAM.
+
+## Layers and project settings (`ai/layers.json`)
+
+How a project is stored: the scene is XML, and every layer is an element whose name is its kind (`kinds`).
+
+- `project`: attributes of the scene (size, frame rate, background color, nested-scene retiming).
+- `layer.attributes`: what every layer can carry, with the default the app assumes when one is missing. `reads` is how the app reads it. Times are in milliseconds.
+- `layer.transform`: location, pivot, scale, opacity, rotation, skew and tilt, with their defaults and how they are stored (rotation is stored negated, skew in radians).
+- `layer.fillTypes`, `labelColours`, `lockValues`: the values those attributes take.
+- `media`: the attributes of a layer that shows an image or a video, and the three fill modes (fill, fit, stretch).
+- `text`: font, size, wrap width and alignment (the words are the `content` child).
+- `look`: borders, shadow, stroke (caps, joins, end styles) and gradients, with their defaults.
+
+Blend modes, easing and brush presets are in `ai/style.json`; effects on a layer are in `ai/effects`.
+
 ## Not in the catalog
 
-Community effects and tools (see above). Editor settings that none of the sections above cover are not described here.
+Community effects and tools (see above). The `.absproj` project package and the project XML beyond the settings above (media declarations, keyframe syntax, nested scenes), camera, light and model layers' own settings, and the Video Downloader are not described here. Editor settings that none of the sections above cover are not described here either.
 
 ## Tools (add-ons)
 
@@ -231,8 +256,12 @@ only the permissions it needs.
 | `ai/fonts.json` | The fonts that ship inside the app |
 | `ai/builtin-tools.json` | Limits of the built-in tools |
 | `ai/style.json` | Blend modes, brush presets, easing presets |
+| `ai/ai-features.json` | AI actions, their options, models, captions |
+| `ai/layers.json` | Project and layer settings, transform, text, media fill, borders, shadow, stroke, gradient |
 | `ai/downloadable.json` | Effect packs, online fonts and Community: what has to be downloaded first |
 | `ai/packs/<pack>-<n>.json` | Parameters of every pack effect, with author and licence, no shader code |
+| `tools/ai_catalog_ai.py` | Reads the AI feature sources |
+| `tools/ai_catalog_layers.py` | Reads the layer, style and text sources |
 | `tools/ai_catalog_packs.py` | Downloads and reads the effect packs |
 | `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` |
 | `tools/ai_catalog_app.py` | Reads the font, export, audio, preset, palette, tool, blend, brush and easing sources |
