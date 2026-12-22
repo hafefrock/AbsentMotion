@@ -26,6 +26,16 @@ on:
       - 'shared/kotlin/app/absentmotion/ui/editor/DrawingEditor.kt'
       - 'shared/kotlin/app/absentmotion/model/DrawingModel.kt'
       - 'shared/kotlin/app/absentmotion/model/Keyframes.kt'
+      - 'shared/kotlin/app/absentmotion/ai/**'
+      - 'shared/kotlin/app/absentmotion/model/Scene.kt'
+      - 'shared/kotlin/app/absentmotion/model/Styling.kt'
+      - 'shared/kotlin/app/absentmotion/model/Text.kt'
+      - 'shared/kotlin/app/absentmotion/model/Media.kt'
+      - 'shared/kotlin/app/absentmotion/ui/editor/panels/BorderShadowPanel.kt'
+      - 'shared/kotlin/app/absentmotion/ui/editor/panels/GradientPanel.kt'
+      - 'shared/kotlin/app/absentmotion/ui/editor/TextEditor.kt'
+      - 'android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt'
+      - 'pc/src/standins/kotlin/app/absentmotion/platform/DesktopPlatform.kt'
       - '.github/workflows/ai-catalog.yml'
   push:
     branches:
@@ -54,6 +64,16 @@ on:
       - 'shared/kotlin/app/absentmotion/ui/editor/DrawingEditor.kt'
       - 'shared/kotlin/app/absentmotion/model/DrawingModel.kt'
       - 'shared/kotlin/app/absentmotion/model/Keyframes.kt'
+      - 'shared/kotlin/app/absentmotion/ai/**'
+      - 'shared/kotlin/app/absentmotion/model/Scene.kt'
+      - 'shared/kotlin/app/absentmotion/model/Styling.kt'
+      - 'shared/kotlin/app/absentmotion/model/Text.kt'
+      - 'shared/kotlin/app/absentmotion/model/Media.kt'
+      - 'shared/kotlin/app/absentmotion/ui/editor/panels/BorderShadowPanel.kt'
+      - 'shared/kotlin/app/absentmotion/ui/editor/panels/GradientPanel.kt'
+      - 'shared/kotlin/app/absentmotion/ui/editor/TextEditor.kt'
+      - 'android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt'
+      - 'pc/src/standins/kotlin/app/absentmotion/platform/DesktopPlatform.kt'
       - '.github/workflows/ai-catalog.yml'
   workflow_dispatch:
 
