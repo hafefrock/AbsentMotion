@@ -18,7 +18,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_catalog_ai  # noqa: E402
 import ai_catalog_app  # noqa: E402
+import ai_catalog_layers  # noqa: E402
 import ai_catalog_motion  # noqa: E402
 import ai_catalog_packs  # noqa: E402
 
@@ -177,6 +179,12 @@ def build(root, version=None):
     issues.extend(more)
     more_data, more = ai_catalog_app.build(root, SCHEMA)
     issues.extend(more)
+    ai_data = ai_catalog_ai.build(root, ai_catalog_motion.read_strings(root), issues)
+    ai_data["schema"] = SCHEMA
+    more_data["ai-features.json"] = ai_data
+    layer_data = ai_catalog_layers.build(root, ai_catalog_motion.read_strings(root), issues)
+    layer_data["schema"] = SCHEMA
+    more_data["layers.json"] = layer_data
     for name, data in {**extra, **more_data}.items():
         files[name] = dump_lines(data)
     return files, issues
