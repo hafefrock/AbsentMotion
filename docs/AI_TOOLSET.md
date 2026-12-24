@@ -228,9 +228,25 @@ How a project is stored: the scene is XML, and every layer is an element whose n
 
 Blend modes, easing and brush presets are in `ai/style.json`; effects on a layer are in `ai/effects`.
 
+## Project files (`ai/project-format.json`)
+
+Read this to write or change a project. A project is XML with `scene` as its root; an `.absproj` package is a zip holding `project.xml`, `manifest.json`, media and fonts.
+
+- `scene`, `mediaDeclaration`, `layers`: the root's attributes, the media list, and the children a layer can have.
+- `keyframes`: `<kf t v e>` inside a value element. **`t` runs from 0 to 1 across the layer, not in milliseconds.** `e` eases the segment that ends at that keyframe.
+- `effects`: a built-in effect is `absent.<id>`, where `<id>` is the one in `ai/effects`.
+- `valueLinks`: a number that follows another layer's number.
+- `example.xml`: a small project with text, a shape, keyframes and an effect. Its element and attribute names are checked against the code, but it has not been opened in the app, so test a generated project by importing it.
+
+Camera, light and 3D model settings are under `special` in `ai/layers.json`.
+
+## Video Downloader (`ai/downloader.json`)
+
+The sites and kinds of link the tool recognises, what can be saved, and the add-on it needs first. Only download what you have the right to use.
+
 ## Not in the catalog
 
-Community effects and tools (see above). The `.absproj` project package and the project XML beyond the settings above (media declarations, keyframe syntax, nested scenes), camera, light and model layers' own settings, and the Video Downloader are not described here. Editor settings that none of the sections above cover are not described here either.
+Community effects and tools (see above). Parts of a project file that only some features use (drawing strokes, vector path points, puppet pins, speed curves, audio effect elements) are not spelled out element by element. Editor settings that none of the sections above cover are not described here either.
 
 ## Tools (add-ons)
 
@@ -258,10 +274,13 @@ only the permissions it needs.
 | `ai/style.json` | Blend modes, brush presets, easing presets |
 | `ai/ai-features.json` | AI actions, their options, models, captions |
 | `ai/layers.json` | Project and layer settings, transform, text, media fill, borders, shadow, stroke, gradient |
+| `ai/project-format.json` | The project XML, `.absproj` package, keyframes, easing, an example |
+| `ai/downloader.json` | Video Downloader |
 | `ai/downloadable.json` | Effect packs, online fonts and Community: what has to be downloaded first |
 | `ai/packs/<pack>-<n>.json` | Parameters of every pack effect, with author and licence, no shader code |
 | `tools/ai_catalog_ai.py` | Reads the AI feature sources |
 | `tools/ai_catalog_layers.py` | Reads the layer, style and text sources |
+| `tools/ai_catalog_project.py` | Reads the project format, special layers and downloader sources |
 | `tools/ai_catalog_packs.py` | Downloads and reads the effect packs |
 | `tools/ai_catalog_motion.py` | Reads `Motions.kt` and `shapes.xml` |
 | `tools/ai_catalog_app.py` | Reads the font, export, audio, preset, palette, tool, blend, brush and easing sources |
