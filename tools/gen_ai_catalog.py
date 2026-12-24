@@ -23,6 +23,7 @@ import ai_catalog_app  # noqa: E402
 import ai_catalog_layers  # noqa: E402
 import ai_catalog_motion  # noqa: E402
 import ai_catalog_packs  # noqa: E402
+import ai_catalog_project  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
@@ -183,7 +184,11 @@ def build(root, version=None):
     ai_data["schema"] = SCHEMA
     more_data["ai-features.json"] = ai_data
     layer_data = ai_catalog_layers.build(root, ai_catalog_motion.read_strings(root), issues)
+    layer_data["special"] = ai_catalog_project.special_layers(root, ai_catalog_motion.read_strings(root), issues)
     layer_data["schema"] = SCHEMA
+    for name, build_it in (("project-format.json", ai_catalog_project.project_format), ("downloader.json", ai_catalog_project.downloader)):
+        more_data[name] = build_it(root, ai_catalog_motion.read_strings(root), issues)
+        more_data[name]["schema"] = SCHEMA
     more_data["layers.json"] = layer_data
     for name, data in {**extra, **more_data}.items():
         files[name] = dump_lines(data)
