@@ -93,18 +93,22 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             app.absentmotion.media.VideoProxies.inUse(state, withContext(kotlinx.coroutines.Dispatchers.Default) { project.videoUris() })
         }
     }
-    DisposableEffect(state) { onDispose { app.absentmotion.media.VideoProxies.inUse(state, emptySet()); app.absentmotion.editor.MultiSelect.clear(); app.absentmotion.ui.editor.DeskDrop.clear() } }
+    DisposableEffect(state) { state.copyScope = scope; onDispose { state.copyScope = null; app.absentmotion.media.VideoProxies.inUse(state, emptySet()); app.absentmotion.editor.MultiSelect.clear(); app.absentmotion.ui.editor.DeskDrop.clear() } }
     CompositionLocalProvider(LocalEditorScope provides scope, LocalDeskEditor provides deskLayout) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
-                    awaitPointerEvent(PointerEventPass.Initial)
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
                     app.absentmotion.editor.PreviewCache.interaction()
+                    if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Scroll && deskLayout && app.absentmotion.desk.DeskShortcuts.wheel(state, event, onExit)) event.changes.forEach { it.consume() }
                 }
             }
         }) {
             EditorBody(state, onExit)
-            if (!state.lookOnly) ToolTicks(state)
+            if (!state.lookOnly) {
+                ToolTicks(state)
+                StylePasteHost(state)
+            }
             state.enhanceCompare?.let { images ->
                 app.absentmotion.ui.editor.panels.NativeOverlayLayer {
                     app.absentmotion.ui.home.ToolSheet(stringResource(R.string.ai_compare), { state.enhanceCompare = null }, bottom = {
@@ -127,7 +131,7 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
 @Composable
 private fun EditorBody(state: EditorState, onExit: () -> Unit) {
     val wide = LocalWide.current
-    BackHandler { if (state.previewPanelOpen) state.previewPanelOpen = false else if (!state.stepBack() && !app.absentmotion.platform.PlatformFeatures.desktop) onExit() }
+    BackHandler { if (state.previewPanelOpen) state.previewPanelOpen = false else if (!state.stepBack() && !app.absentmotion.platform.PlatformFeatures.desktop && !app.absentmotion.ui.adaptive.DeskLayout.escaping) onExit() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, state) {
         val observer = LifecycleEventObserver { _, event ->
