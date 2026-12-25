@@ -236,7 +236,10 @@ Read this to write or change a project. A project is XML with `scene` as its roo
 - `keyframes`: `<kf t v e>` inside a value element. **`t` runs from 0 to 1 across the layer, not in milliseconds.** `e` eases the segment that ends at that keyframe.
 - `effects`: a built-in effect is `absent.<id>`, where `<id>` is the one in `ai/effects`.
 - `valueLinks`: a number that follows another layer's number.
-- `example.xml`: a small project with text, a shape, keyframes and an effect. Its element and attribute names are checked against the code, but it has not been opened in the app, so test a generated project by importing it.
+- `drawing`, `vectorPath`, `puppetPins`, `speed`, `audio`: brush strokes, hand-made shapes, puppet pins, speed curves and time remapping, audio layers and audio effects. Speed curve keyframes count time differently from all others.
+- `example.xml`: a small project with text, shapes, keyframes, an effect, puppet pins and a drawing. Its element and attribute names are checked against the code, but it has not been opened in the app, so test a generated project by importing it.
+
+**The example teaches syntax, not design.** Do not reuse its words, colours, shapes, layout, timing or effects. Take the design from what the person asked for and choose from the whole catalog. When the request leaves the style open, ask, or offer versions that really differ.
 
 Camera, light and 3D model settings are under `special` in `ai/layers.json`.
 
@@ -246,7 +249,7 @@ The sites and kinds of link the tool recognises, what can be saved, and the add-
 
 ## Not in the catalog
 
-Community effects and tools (see above). Parts of a project file that only some features use (drawing strokes, vector path points, puppet pins, speed curves, audio effect elements) are not spelled out element by element. Editor settings that none of the sections above cover are not described here either.
+Community effects and tools (see above). Project file parts not listed in `ai/project-format.json` (for example camera tracking and stabilising data, sprite frames and element settings) are not spelled out. Editor settings that none of the sections above cover are not described here either.
 
 ## Tools (add-ons)
 

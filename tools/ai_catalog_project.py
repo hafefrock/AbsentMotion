@@ -21,6 +21,15 @@ MODEL = BASE + "ui/editor/panels/ModelPanel.kt"
 LINKS = BASE + "tools/MediaLinks.kt"
 FORMATS = BASE + "tools/DownloadFormats.kt"
 DOWNLOADER = BASE + "tools/VideoDownloader.kt"
+DRAWING = BASE + "model/DrawingModel.kt"
+PATHS = BASE + "model/VectorPaths.kt"
+PUPPET = BASE + "model/Puppet.kt"
+PINS_PANEL = BASE + "ui/editor/panels/PathPins.kt"
+CURVE = BASE + "model/SpeedCurve.kt"
+TIMING = BASE + "model/VideoTiming.kt"
+VIDEO_ACTIONS = BASE + "editor/VideoActions.kt"
+AUDIOFX = BASE + "audio/AudioFx.kt"
+AUDIO_ACTIONS = BASE + "editor/AudioActions.kt"
 
 
 def need(pattern, text, what, flags=re.S):
@@ -131,6 +140,30 @@ def example(root):
     <property name="size" type="vec2" value="200,100" />
     <fillColor value="#ff3d5ae0" />
   </shape>
+  <shape id="1003" label="Triangle" startTime="0" endTime="3000" fillType="color">
+    <transform>
+      <location value="540,520,0" />
+    </transform>
+    <fillColor value="#fff2b134" />
+    <path d="M 0 -120 L 120 90 L -120 90 Z" />
+    <effect id="absent.puppet" hidden="false">
+      <property name="rest1" type="vec2" value="0,-120" />
+      <property name="pin1" type="vec2">
+        <kf t="0.000000" v="0,-120" />
+        <kf t="1.000000" v="60,-160" />
+      </property>
+      <property name="rest2" type="vec2" value="-120,90" />
+      <property name="pin2" type="vec2" value="-120,90" />
+      <property name="rest3" type="vec2" value="120,90" />
+      <property name="pin3" type="vec2" value="120,90" />
+    </effect>
+  </shape>
+  <drawing id="1004" label="Line" startTime="0" endTime="3000" fillType="none">
+    <transform>
+      <location value="540,1650,0" />
+    </transform>
+    <stroke color="#ffffffff" width="14.0" type="pen" points="-200.00,0.00,1.00;0.00,40.00,1.00;200.00,0.00,1.00" />
+  </drawing>
 </scene>
 """
 
@@ -196,8 +229,131 @@ def project_format(root, strings, issues):
                     "children": "one property (name, type, value) per parameter; a property can hold keyframes",
                     "packs": "an effect from a pack also carries name, version and pack"},
         "valueLinks": {"element": "valueLink", "attributes": link_attrs, "note": "Inside a value element: the number follows a number of another layer."},
-        "example": {"note": "Put together from the rules above; every element and attribute name is checked against the app's code, but the file has not been opened in the app.",
+        "drawing": drawing(root),
+        "vectorPath": vector_path(root),
+        "puppetPins": puppet(root, strings, issues),
+        "speed": speed(root, strings, issues),
+        "audio": audio_layer(root),
+        "example": {"useFor": "Syntax only. Do not copy its content, colours, shapes, layout, timing or effects into a new project: choose those from what the person asked for and from the rest of the catalog.",
+                    "note": "Put together from the rules above; every element and attribute name is checked against the app's code, but the file has not been opened in the app.",
                     "xml": text},
+    }
+
+
+# ---- parts only some layers use ----
+
+def const(text, name):
+    return f(need(rf"const val {name} = ([\d._]+f?)", text, name).group(1).replace("_", ""))
+
+
+def drawing(root):
+    text = source(root, DRAWING)
+    tools = re.findall(r'\w+\("(\w+)"\)', need(r"enum class DrawTool\(val xml: String\) \{(.*?);", text, "DrawTool").group(1))
+    presets = []
+    block = need(r"enum class BrushPreset\(.*?\{\n(.*?)\n\}", text, "BrushPreset").group(1)
+    for name, look, hardness in re.findall(r"^\s*(\w+)\((null|BrushLook\(.*?\)), ([\d.]+)f\)", block, re.M):
+        attrs = {}
+        if look != "null":
+            attrs["brush"] = need(r'BrushLook\("(\w+)"', look, "brush name").group(1)
+            attrs.update({k: f(v) for k, v in re.findall(r"(\w+) = ([\d.]+)f", look)})
+        if f(hardness) < 1:
+            attrs["hardness"] = f(hardness)
+        presets.append({"preset": name, "attributes": attrs})
+    holders = dict(re.findall(r"(\w+)\((null|\"\w+\")\)", need(r"enum class StrokeTarget\(val holder: String\?\) \{(.*?)\}", text, "StrokeTarget").group(1)))
+    need(r'"points" to points\.joinToString\(";"\)', text, "stroke points")
+    if len(presets) < 5 or set(holders) != {"Drawing", "Paint", "Mask"}:
+        fail("brush presets or stroke holders not found")
+    return {
+        "where": {"drawing layer": "stroke children of a `drawing` layer (fillType none)",
+                  "paint on text or shape": "inside a " + holders["Paint"].strip('"') + " child",
+                  "brush mask": "inside a " + holders["Mask"].strip('"') + " child; on=\"false\" turns it off, invert=\"true\" inverts it"},
+        "element": "stroke",
+        "attributes": {"type": "one of " + ", ".join(tools), "color": "#aarrggbb", "width": "pixels",
+                       "points": "x,y,pressure;x,y,pressure;... (pressure 0 to 1)", "hardness": "0 to 1, left out when 1",
+                       "fill": "true for an eraser that removes the inside of its outline",
+                       "brush": "brush name; with it may come minSize, curve, spacing, flow, fade, grain, grainSize"},
+        "coordinates": "pixels from the layer's location (0,0), x to the right, y down",
+        "brushPresets": presets,
+    }
+
+
+def vector_path(root):
+    text = source(root, PATHS)
+    need(r'XmlNode\("knot"', text, "knot")
+    need(r'vecNode\("in", it - p\)', text, "handles are relative to the knot")
+    return {
+        "where": "a `path` child of a shape layer that has no `s` attribute",
+        "short": {"attribute": "d", "note": "SVG path data, for example M -100 -100 L 100 -100 L 0 100 Z"},
+        "knots": {"element": "knot", "children": {"p": "the point, value=x,y", "in": "curve handle before it, relative to p",
+                                                  "out": "curve handle after it, relative to p"},
+                  "note": "Put knot children in `path` and set closed=\"true\" or \"false\". To animate the shape, give p, in and out keyframes."},
+        "severalOutlines": {"element": "contour", "note": "Children of path, each with `d` or knots; exclude=\"true\" cuts a hole."},
+        "fillRule": "fillRule=\"evenodd\" on path",
+        "coordinates": "pixels from the layer's location (0,0), x to the right, y down",
+    }
+
+
+def puppet(root, strings, issues):
+    text = source(root, PUPPET)
+    need(r'"name" to "rest\$number", "type" to "vec2"', text, "puppet rest point")
+    need(r'"name" to "pin\$number", "type" to "vec2"', text, "puppet pin point")
+    panel = source(root, PINS_PANEL)
+    modes = re.findall(r"R\.string\.(\w+)", need(r"val modes = listOf\((.*?)\)\n", panel, "pin modes").group(1))
+    return {
+        "where": "properties of an `effect` with id absent.puppet; its other settings are in ai/effects",
+        "maxPins": int(const(text, "MAX_PINS")),
+        "perPin": {"rest<n>": "vec2, where the pin was put on the picture", "pin<n>": "vec2, where it is now; keyframe this to move it",
+                   "pinMode<n>": {str(i): label_of(strings, m, issues) for i, m in enumerate(modes)},
+                   "pinRotation<n>": "degrees -3600 to 3600, for mode 1", "pinScale<n>": "0.05 to 10, for mode 1",
+                   "swayPin<n>": "1 to sway this pin when swayPins is Selected"},
+        "numbering": "n starts at 1; both rest<n> and pin<n> are needed",
+        "coordinates": "pixels from the middle of the layer, x to the right, y down",
+    }
+
+
+def speed(root, strings, issues):
+    text = source(root, CURVE)
+    timing = source(root, TIMING)
+    need(r'keys\.first\(\)\.t\.toDouble\(\) / 1_000_000', timing, "speed keyframe time unit")
+    need(r'XmlNode\("timeRemap"', source(root, VIDEO_ACTIONS), "timeRemap")
+    need(r'"t" to "\$i", "v" to formatNumber\(\(timing\.mediaMs\(local\) / 1000\)', source(root, VIDEO_ACTIONS), "timeRemap units")
+    block = need(r"enum class SpeedRamp\(.*?\{\n(.*?)\n\}", timing, "SpeedRamp").group(1)
+    ramps = [{"label": label_of(strings, label, issues),
+              "points": [[f(u), f(v)] for u, v in re.findall(r"([\d.]+)f to ([\d.]+)f", points)]}
+             for label, points in re.findall(r"\w+\(R\.string\.(\w+), listOf\((.*?)\)\),", block)]
+    if len(ramps) < 4:
+        fail("speed ramps not found")
+    return {
+        "constant": {"attribute": "speed", "note": "on the layer; endTime already reflects it", "example": "2"},
+        "speedMap": {"where": "a `speedMap` child of a video, audio, text or null layer, or of a group whose retime is off",
+                     "value": "one speed: <speedMap value=\"1.5\"/>",
+                     "curve": "kf children: v is the speed, e eases the segment ending there",
+                     "kfTimeIsDifferent": "Here `t` is NOT 0 to 1. It is the position in the source file in milliseconds times 1000000 (1 second = 1000000000).",
+                     "range": [const(timing, "SLOWEST_SPEED"), const(timing, "FASTEST_SPEED")],
+                     "presetEase": need(r'const val RAMP_EASE = "([^"]+)"', timing, "RAMP_EASE").group(1),
+                     "presets": ramps, "presetPoints": "[position in the used part of the file 0 to 1, speed]",
+                     "maxPointsInTheEditor": int(const(text, "CURVE_MOST_POINTS"))},
+        "timeRemap": {"note": "A `timeRemap` child chooses the source time directly and replaces the speed.",
+                      "kf": "t is 0 to 1 across the layer, v is the source time in seconds"},
+    }
+
+
+def audio_layer(root):
+    fx = source(root, AUDIOFX)
+    tag = need(r'const val AUDIO_FX_TAG = "(\w+)"', fx, "audio effects element").group(1)
+    child = need(r'private const val FX_TAG = "(\w+)"', fx, "fx element").group(1)
+    kinds = re.findall(r'^\s*\w+\([^"\n]*?, "(\w+)", R\.string\.', need(r"enum class FxKind\(.*?\{\n(.*?)\n\}", fx, "FxKind").group(1), re.M)
+    if len(kinds) < 10:
+        fail("audio effect kinds not found")
+    need(r'"src" to media\.uri, "outTime"', source(root, AUDIO_ACTIONS), "audio layer source")
+    return {
+        "layer": {"element": "audio", "attributes": {"src": "a media uri", "outTime": "milliseconds of the file used up to", "inTime": "milliseconds skipped at the start"}},
+        "volume": {"element": "gain", "note": "<gain value=\"1\"/>; 0 is silent; can hold keyframes"},
+        "effects": {"container": tag, "element": child, "max": int(const(fx, "MAX_AUDIO_FX")),
+                    "attributes": {"type": kinds, "mix": "0 to 1, 1 when left out", "bypass": "true to turn off",
+                                   "version": "\"2\" on lowpass and highpass",
+                                   "other": "one attribute per setting, named by its id in ai/audio.json; left out means the default"},
+                    "keyframes": "a child named after the setting, holding kf"},
     }
 
 
