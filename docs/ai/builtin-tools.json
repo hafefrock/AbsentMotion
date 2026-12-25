@@ -1,0 +1,8 @@
+{
+"note":"Limits of the tools that come with the app. Times are in milliseconds, sizes in bytes.",
+"trim":{"minCutMs":100},
+"makeGif":{"maxLengthMs":30000,"maxFrames":720,"sides":[320,480,720],"frameRates":[10,15,24]},
+"extractAudio":{"formats":["m4a","mp3"],"defaultKbps":128},
+"compress":{"levels":["Low","Medium","High","Discord","Custom"],"discordLimitsBytes":{"Free":20000000,"Basic":50000000,"Nitro":1000000000},"customVideoSides":[0,1080,720,480],"minVideoBitrate":150000},
+"schema":1
+}

@@ -1,0 +1,42 @@
+{
+"effects":[
+{"id":"eq","label":"Equalizer","kind":"Eq","params":[{"id":"lowFreq","label":"Low Freq","min":20,"max":1000,"default":120,"unit":"Hz","log":true},{"id":"lowGain","label":"Low Gain","min":-24,"max":24,"default":0,"unit":"dB"},{"id":"mid1Freq","label":"Mid 1 Freq","min":20,"max":20000,"default":400,"unit":"Hz","log":true},{"id":"mid1Gain","label":"Mid 1 Gain","min":-24,"max":24,"default":0,"unit":"dB"},{"id":"mid1Q","label":"Mid 1 Q","min":0.1,"max":10,"default":1,"unit":"Q","log":true},{"id":"mid2Freq","label":"Mid 2 Freq","min":20,"max":20000,"default":1500,"unit":"Hz","log":true},{"id":"mid2Gain","label":"Mid 2 Gain","min":-24,"max":24,"default":0,"unit":"dB"},{"id":"mid2Q","label":"Mid 2 Q","min":0.1,"max":10,"default":1,"unit":"Q","log":true},{"id":"mid3Freq","label":"Mid 3 Freq","min":20,"max":20000,"default":5000,"unit":"Hz","log":true},{"id":"mid3Gain","label":"Mid 3 Gain","min":-24,"max":24,"default":0,"unit":"dB"},{"id":"mid3Q","label":"Mid 3 Q","min":0.1,"max":10,"default":1,"unit":"Q","log":true},{"id":"highFreq","label":"High Freq","min":1000,"max":20000,"default":10000,"unit":"Hz","log":true},{"id":"highGain","label":"High Gain","min":-24,"max":24,"default":0,"unit":"dB"}]},
+{"id":"lowpass","label":"Low-pass","kind":"LowPass","params":[{"id":"freq","label":"Cutoff","min":20,"max":20000,"default":5000,"unit":"Hz","log":true},{"id":"resonance","label":"Resonance","min":0.1,"max":10,"default":0.70710677,"unit":"Q","log":true},{"id":"slope","label":"Slope","min":12,"max":24,"default":12,"choices":["12 dB/oct","24 dB/oct"]}]},
+{"id":"highpass","label":"High-pass","kind":"HighPass","params":[{"id":"freq","label":"Cutoff","min":20,"max":20000,"default":200,"unit":"Hz","log":true},{"id":"resonance","label":"Resonance","min":0.1,"max":10,"default":0.70710677,"unit":"Q","log":true},{"id":"slope","label":"Slope","min":12,"max":24,"default":12,"choices":["12 dB/oct","24 dB/oct"]}]},
+{"id":"reverb","label":"Reverb","kind":"Reverb","params":[{"id":"room","label":"Room Size","min":0,"max":1,"default":0.5,"unit":"%"},{"id":"damping","label":"Damping","min":0,"max":1,"default":0.5,"unit":"%"},{"id":"wet","label":"Wet","min":0,"max":1,"default":0.3,"unit":"%"},{"id":"dry","label":"Dry","min":0,"max":1,"default":1,"unit":"%"},{"id":"width","label":"Width","min":0,"max":1,"default":1,"unit":"%"},{"id":"preDelay","label":"Pre-delay","min":0,"max":200,"default":0,"unit":"ms"}]},
+{"id":"echo","label":"Echo","kind":"Echo","params":[{"id":"time","label":"Time","min":1,"max":2000,"default":250,"unit":"ms","log":true},{"id":"feedback","label":"Feedback","min":0,"max":0.95,"default":0.35,"unit":"%"},{"id":"level","label":"Echo Level","min":0,"max":1,"default":0.3,"unit":"%"},{"id":"pingPong","label":"Ping-pong","min":0,"max":1,"default":0,"choices":["Off","On"]},{"id":"lowCut","label":"Low Cut","min":20,"max":2000,"default":80,"unit":"Hz","log":true}]},
+{"id":"compressor","label":"Compressor","kind":"Compressor","params":[{"id":"threshold","label":"Threshold","min":-60,"max":0,"default":-18,"unit":"dB"},{"id":"ratio","label":"Ratio","min":1,"max":20,"default":4,"unit":":1","log":true},{"id":"attack","label":"Attack","min":0.1,"max":200,"default":10,"unit":"ms","log":true},{"id":"release","label":"Release","min":5,"max":2000,"default":100,"unit":"ms","log":true},{"id":"knee","label":"Knee","min":0,"max":24,"default":6,"unit":"dB"},{"id":"makeup","label":"Makeup","min":0,"max":24,"default":0,"unit":"dB"}]},
+{"id":"gate","label":"Noise Gate","kind":"Gate","params":[{"id":"threshold","label":"Threshold","min":-100,"max":0,"default":-50,"unit":"dB"},{"id":"attack","label":"Attack","min":0.1,"max":200,"default":5,"unit":"ms","log":true},{"id":"hold","label":"Hold","min":0,"max":1000,"default":50,"unit":"ms"},{"id":"release","label":"Release","min":5,"max":2000,"default":100,"unit":"ms","log":true},{"id":"range","label":"Range","min":0,"max":100,"default":80,"unit":"dB"}]},
+{"id":"highpitch","label":"High Pitch","kind":"HighPitch","params":[{"id":"amount","label":"Amount","min":0,"max":12,"default":5,"unit":"st"}]},
+{"id":"lowpitch","label":"Low Pitch","kind":"LowPitch","params":[{"id":"amount","label":"Amount","min":0,"max":12,"default":5,"unit":"st"}]},
+{"id":"voice","label":"Voice Filter","kind":"Voice","params":[{"id":"pitch","label":"Pitch","min":-12,"max":12,"default":0,"unit":"st"},{"id":"bass","label":"Bass","min":-12,"max":12,"default":0,"unit":"dB"},{"id":"treble","label":"Treble","min":-12,"max":12,"default":0,"unit":"dB"},{"id":"muffle","label":"Muffle","min":0,"max":1,"default":0,"unit":"%"},{"id":"thin","label":"Thin","min":0,"max":1,"default":0,"unit":"%"},{"id":"full","label":"Fullness","min":0,"max":1,"default":0,"unit":"%"},{"id":"echo","label":"Echo","min":0,"max":1,"default":0,"unit":"%"},{"id":"reverb","label":"Reverb","min":0,"max":1,"default":0,"unit":"%"},{"id":"pingPong","label":"Ping-pong","min":0,"max":1,"default":0,"choices":["Off","On"]}]},
+{"id":"vibrato","label":"Vibrato","kind":"Vibrato","params":[{"id":"rate","label":"Rate","min":0.5,"max":12,"default":5,"unit":"Hz","log":true},{"id":"depth","label":"Depth","min":0,"max":1,"default":0.3,"unit":"%"}]},
+{"id":"ringmod","label":"Ring Modulator","kind":"RingModulator","params":[{"id":"freq","label":"Frequency","min":5,"max":5000,"default":100,"unit":"Hz","log":true}]},
+{"id":"bassboost","label":"Bass Boost","kind":"BassBoost","params":[{"id":"amount","label":"Amount","min":0,"max":18,"default":8,"unit":"dB"},{"id":"freq","label":"Frequency","min":40,"max":250,"default":110,"unit":"Hz","log":true}]}
+],
+"presets":[
+{"name":"Radio","effects":[{"effect":"highpass","params":{"freq":500}},{"effect":"lowpass","params":{"freq":4000,"slope":24}},{"effect":"eq","params":{"mid2Freq":1800,"mid2Gain":5,"mid2Q":1.2}},{"effect":"compressor","params":{"threshold":-24,"ratio":6,"attack":3,"release":80,"makeup":8}}]},
+{"name":"Telephone","effects":[{"effect":"highpass","params":{"freq":300,"slope":24}},{"effect":"lowpass","params":{"freq":3400,"slope":24}},{"effect":"eq","params":{"mid1Freq":1000,"mid1Gain":6,"mid1Q":0.8}},{"effect":"compressor","params":{"threshold":-20,"ratio":8,"makeup":6}}]},
+{"name":"Small Room","effects":[{"effect":"reverb","params":{"room":0.35,"damping":0.6,"wet":0.22,"width":0.8,"preDelay":4}}]},
+{"name":"Hall","effects":[{"effect":"reverb","params":{"room":0.78,"damping":0.45,"wet":0.35,"dry":0.9,"preDelay":22}}]},
+{"name":"Stadium","effects":[{"effect":"reverb","params":{"room":0.95,"damping":0.3,"wet":0.45,"dry":0.85,"preDelay":55}},{"effect":"echo","params":{"time":260,"feedback":0.2,"level":0.18,"lowCut":200}}]},
+{"name":"Underwater","effects":[{"effect":"lowpass","params":{"freq":500,"resonance":2.5,"slope":24}},{"effect":"reverb","params":{"room":0.6,"damping":0.85,"wet":0.35,"dry":0.8,"width":0.6,"preDelay":10}}]},
+{"name":"Echo","effects":[{"effect":"echo","params":{"time":380,"feedback":0.45,"level":0.35,"pingPong":1,"lowCut":120}}]},
+{"name":"Bass Boost","effects":[{"effect":"eq","params":{"lowFreq":110,"lowGain":8,"mid1Freq":176,"mid1Gain":4.8,"mid1Q":0.8}}]},
+{"name":"Vocal Clarity","effects":[{"effect":"highpass","params":{"freq":90}},{"effect":"eq","params":{"mid1Freq":250,"mid1Gain":-3,"mid2Freq":3200,"mid2Gain":4,"mid2Q":0.9,"highGain":3}},{"effect":"compressor","params":{"threshold":-22,"ratio":3,"attack":5,"release":120,"makeup":4}}]},
+{"name":"Noise Gate","effects":[{"effect":"gate","params":{"threshold":-45,"attack":2,"hold":80,"release":150,"range":60}}]}
+],
+"voicePresets":[
+{"name":"Helium","params":{"pitch":8,"treble":3}},
+{"name":"Deep","params":{"pitch":-5,"bass":5,"full":0.3}},
+{"name":"Bass Boost","params":{"bass":9,"full":0.2}},
+{"name":"Full Voice","params":{"bass":4,"treble":2,"full":0.55}},
+{"name":"Vocal Clarity","params":{"thin":0.2,"treble":4,"full":0.4}},
+{"name":"Echoey","params":{"echo":0.55,"reverb":0.15}},
+{"name":"Ethereal","params":{"pitch":2,"treble":3,"echo":0.2,"reverb":0.75,"pingPong":1}},
+{"name":"Underwater","params":{"muffle":0.85,"reverb":0.4}},
+{"name":"Cheap Mic","params":{"thin":0.55,"muffle":0.45,"full":0.6}},
+{"name":"Telephone","params":{"thin":0.7,"muffle":0.45,"full":0.4}}
+],
+"schema":1
+}

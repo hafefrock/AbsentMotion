@@ -1,0 +1,27 @@
+{
+"note":"A tool in the app that saves video, audio or pictures from a link. Only download what you have the right to use.",
+"sites":[
+{"site":"YouTube","hosts":["youtube.com","youtu.be","youtube-nocookie.com"]},
+{"site":"Instagram","hosts":["instagram.com","instagr.am"]},
+{"site":"TikTok","hosts":["tiktok.com"]},
+{"site":"X","hosts":["x.com","twitter.com"]},
+{"site":"Facebook","hosts":["facebook.com","fb.watch","fb.com"]},
+{"site":"Reddit","hosts":["reddit.com","redd.it"]},
+{"site":"Vimeo","hosts":["vimeo.com"]},
+{"site":"Twitch","hosts":["twitch.tv"]},
+{"site":"Dailymotion","hosts":["dailymotion.com","dai.ly"]},
+{"site":"Pinterest","hosts":["pinterest.com","pin.it"]},
+{"site":"Threads","hosts":["threads.net","threads.com"]},
+{"site":"Bluesky","hosts":["bsky.app"]},
+{"site":"Snapchat","hosts":["snapchat.com"]}
+],
+"linkKinds":["Video","Short","Reel","Live","Story","Clip","Playlist","Post","Photos"],
+"saveModes":[
+{"id":"Both","label":"Video and audio"},
+{"id":"VideoOnly","label":"Video only"},
+{"id":"AudioOnly","label":"Audio only"}
+],
+"addOn":{"note":"Needed once before the first download; can be removed in Settings.","android":{"parts":["Python 3.14.10","yt-dlp"],"pythonBytes":23027305,"requires":"Video downloads need a phone with a 64-bit processor."},"desktop":{"parts":["yt-dlp"]}},
+"cannotDownload":["This link cannot be downloaded.","This post needs a signed-in account, so it cannot be downloaded.","This video is private."],
+"schema":1
+}
