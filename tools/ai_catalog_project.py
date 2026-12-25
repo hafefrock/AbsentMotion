@@ -194,6 +194,7 @@ def project_format(root, strings, issues):
     need(r'val easing = b\.e', keyframes, "which keyframe holds the easing")
     loops = need(r'when \(this\["loop"\]\) \{ "(\w+)" -> 1; "(\w+)" -> 2', keyframes, "loop modes")
     pause = need(r'\?: 0f\)\.coerceIn\(0f, ([\d.]+)f\)', keyframes, "loopPause range")
+    need(r'node\.with\("ignoreCamera", if \(on\) null else "true"\)', source(root, STRUCTURE), "ignoreCamera")
     links = source(root, VALUE_LINKS)
     link_attrs = re.findall(r'"(\w+)" to ', need(r'XmlNode\("valueLink", mapOf\((.*?)\)\)', links, "valueLink").group(1))
     exporter = source(root, EXPORTER)
@@ -214,6 +215,7 @@ def project_format(root, strings, issues):
                   "bookmark": {"attributes": {"t": "time in milliseconds", "beat": "1 when it marks a beat"}}},
         "mediaDeclaration": {"element": "media", "attributes": media_attrs, "note": "One per file a layer uses; layers refer to it by `uri`."},
         "layers": {"note": "Each layer is a child of scene named after its kind. `id` is a unique number, `startTime`/`endTime` are milliseconds. A group is an `embedScene` with its own `scene` child.",
+                   "attributes": {"ignoreCamera": "true keeps the layer fixed on screen while the camera moves; not for camera, light or audio layers"},
                    "children": {"transform": "location, pivot, scale, rotation, skew, tilt, opacity",
                                 "fillColor": "value=#aarrggbb, used when fillType is color",
                                 "property": "name, type, value: shape and other per-kind settings. For the .rect shape, `size` is half the width and half the height",
