@@ -20,7 +20,7 @@
 {"name":"Small Room","effects":[{"effect":"reverb","params":{"room":0.35,"damping":0.6,"wet":0.22,"width":0.8,"preDelay":4}}]},
 {"name":"Hall","effects":[{"effect":"reverb","params":{"room":0.78,"damping":0.45,"wet":0.35,"dry":0.9,"preDelay":22}}]},
 {"name":"Stadium","effects":[{"effect":"reverb","params":{"room":0.95,"damping":0.3,"wet":0.45,"dry":0.85,"preDelay":55}},{"effect":"echo","params":{"time":260,"feedback":0.2,"level":0.18,"lowCut":200}}]},
-{"name":"Underwater","effects":[{"effect":"lowpass","params":{"freq":500,"resonance":2.5,"slope":24}},{"effect":"reverb","params":{"room":0.6,"damping":0.85,"wet":0.35,"dry":0.8,"width":0.6,"preDelay":10}}]},
+{"name":"Underwater","effects":[{"effect":"lowpass","params":{"freq":500,"resonance":0.70710677,"slope":24}},{"effect":"reverb","params":{"room":0.6,"damping":0.85,"wet":0.35,"dry":0.8,"width":0.6,"preDelay":10}}]},
 {"name":"Echo","effects":[{"effect":"echo","params":{"time":380,"feedback":0.45,"level":0.35,"pingPong":1,"lowCut":120}}]},
 {"name":"Bass Boost","effects":[{"effect":"eq","params":{"lowFreq":110,"lowGain":8,"mid1Freq":176,"mid1Gain":4.8,"mid1Q":0.8}}]},
 {"name":"Vocal Clarity","effects":[{"effect":"highpass","params":{"freq":90}},{"effect":"eq","params":{"mid1Freq":250,"mid1Gain":-3,"mid2Freq":3200,"mid2Gain":4,"mid2Q":0.9,"highGain":3}},{"effect":"compressor","params":{"threshold":-22,"ratio":3,"attack":5,"release":120,"makeup":4}}]},
