@@ -18,10 +18,13 @@ object NativeLoad {
         override fun exceptionHandler(window: java.awt.Window): WindowExceptionHandler {
             val default = DefaultWindowExceptionHandlerFactory.exceptionHandler(window)
             return object : WindowExceptionHandler {
-                override fun onException(throwable: Throwable) = default.onException(problem?.takeIf { throwable is LinkageError }?.let(::UnsatisfiedLinkError) ?: throwable)
+                override fun onException(throwable: Throwable) = default.onException(problem?.takeIf { throwable is LinkageError }?.let(::UnsatisfiedLinkError) ?: named(throwable))
             }
         }
     }
+
+    internal fun named(error: Throwable): Throwable =
+        if (!error.message.isNullOrBlank()) error else RuntimeException("${Strings.get(R.string.crash_reason_error)}\n${error.javaClass.simpleName}", error)
 
     fun load(file: File) {
         try {
@@ -93,6 +96,8 @@ object DesktopNative {
     external fun layerBounds(handle: Long, id: Long, timeMs: Double): FloatArray?
     external fun modelJoints(handle: Long, id: Long, timeMs: Double): FloatArray?
     external fun layerOutline(handle: Long, id: Long, timeMs: Double): String?
+    external fun textGlyphs(handle: Long, id: Long, timeMs: Double): FloatArray?
+    external fun setTextGlyphs(handle: Long, id: Long, values: FloatArray?): Boolean
     external fun shapeIcon(handle: Long, xml: String, size: Int, color: Int): ByteArray?
     external fun ease(easing: String, u: Float): Float
     external fun fontOpens(data: ByteArray, faces: Int): Boolean
@@ -110,4 +115,5 @@ object DesktopNative {
     external fun pickFiles(owner: Long, mode: Int, multiple: Boolean, title: String, name: String, filters: Array<String>): Array<String>?
     external fun exportFolder(root: String): String?
     external fun systemMenu(window: Long): Boolean
+    external fun suppressKeyMenu(window: Long): Boolean
 }

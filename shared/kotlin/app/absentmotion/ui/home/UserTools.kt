@@ -334,15 +334,15 @@ internal fun ToolPage(tool: InstalledTool, onClose: () -> Unit) {
                     enabled = on
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) { ToolStore(context).setEnabled(tool, on) }
+                            withContext(SettingsWriter) { ToolStore(context).setEnabled(tool, on) }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
-                            enabled = !on
+                            if (enabled == on) enabled = !on
                             Toast.makeText(context, context.getString(R.string.ctool_write_failed), Toast.LENGTH_LONG).show()
                             return@launch
                         }
-                        if (!on) ToolEffects.forget(context, tool.key)
+                        if (!on && !enabled) ToolEffects.forget(context, tool.key)
                         ToolsChanged.bump()
                     }
                 }
@@ -496,7 +496,10 @@ private fun UserToolScreen(tool: InstalledTool, project: ToolProject?, onAdd: ((
                 Spacer(Modifier.height(8.dp))
             }
             done.result.outputs.forEach { output ->
-                OutputRow(output, output.file in done.saved, onAdd != null, onSaved = { step = done.copy(saved = done.saved + output.file) })
+                OutputRow(output, output.file in done.saved, onAdd != null, onSaved = {
+                    val current = step as? RunStep.Done
+                    if (current != null && current.result === done.result) step = current.copy(saved = current.saved + output.file)
+                })
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -653,7 +656,7 @@ internal fun ToolVerificationWarning() {
     var shown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!ToolWarningSeen.seen) }
     if (shown) AppDialog(
         onDismissRequest = { ToolWarningSeen.seen = true; shown = false },
-        title = { Text(stringResource(R.string.ctool_verification_off_title), color = Danger) },
+        title = { Text(if (app.absentmotion.BuildConfig.TESTER) "AbsentMotion Tester" else stringResource(R.string.ctool_verification_off_title), color = Danger) },
         text = { Text(stringResource(R.string.ctool_verification_off), color = Am.Navy) },
         confirmButton = { DialogPill(stringResource(R.string.ok)) { ToolWarningSeen.seen = true; shown = false } },
         containerColor = Am.Card,
