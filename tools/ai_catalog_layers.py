@@ -1,10 +1,3 @@
-"""Layer and project options for the AI catalog (used by gen_ai_catalog.py): the kinds of layer, the settings every layer
-and the project carry, the transform, the look of borders, shadows, strokes and gradients, text, and media fill.
-
-Everything is read from the app's source files, as text. The file format is XML: an attribute below is an XML attribute
-on the layer's element unless it is written as a child name. When a source no longer looks the way this module expects,
-it stops with an error.
-"""
 import re
 
 from ai_catalog_app import BASE, enum_entries, quoted, source
@@ -41,7 +34,6 @@ def default_of(expression):
 
 
 def rows_of(text):
-    """Getters that read an attribute of the element: [{property, type, attribute, default, reads}]."""
     rows = []
     for name, kind, expression in GETTER.findall(text):
         attrs = re.findall(r'node\["([\w-]+)"\]', expression)

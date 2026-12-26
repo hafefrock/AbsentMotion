@@ -1,9 +1,3 @@
-"""Animations, loops, transitions and shapes for the AI catalog (used by gen_ai_catalog.py).
-
-Animations, loops and transitions are defined in code (shared/kotlin/app/absentmotion/model/Motions.kt), shapes in
-shared/assets/shapes.xml. This module reads those files as text and writes plain data. It stops with an error when the
-code no longer looks the way it expects, so the catalog never silently loses entries.
-"""
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -29,7 +23,6 @@ def number(text):
 
 
 def close_of(text, open_at):
-    """Index of the bracket that closes the one at open_at (strings are skipped)."""
     depth, i, quoted = 0, open_at, False
     while i < len(text):
         c = text[i]
@@ -76,7 +69,6 @@ def split_top(text):
 
 
 def call_at(text, name_start):
-    """Text inside the parentheses of the call whose name starts at name_start."""
     open_at = text.index("(", name_start)
     return text[open_at + 1:close_of(text, open_at)]
 
@@ -128,7 +120,6 @@ def map_entries(text):
 
 
 def parse_fx(text, aliases, flip_turn=None):
-    """Fx("absent.x", keyed, fixed) -> {"effect", "animated": [...], "fixed": {...}}."""
     text = text.strip()
     if text in aliases:
         return aliases[text]
@@ -324,7 +315,6 @@ def read_shapes(root):
 
 
 def build(root, effect_ids, schema):
-    """Returns ({file name: data}, issues)."""
     issues = []
     source = strip_comments((root / MOTIONS).read_text(encoding="utf-8"))
     strings = read_strings(root)
