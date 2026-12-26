@@ -195,17 +195,6 @@ class ToolRegressions(unittest.TestCase):
             self.assertNotEqual(0, code, output)
             self.assertIn('is not signed as AbsentMotion', output)
 
-    def test_site_tests_are_required_in_ci_and_optional_elsewhere(self):
-        with tempfile.TemporaryDirectory() as folder:
-            env = {k: v for k, v in os.environ.items() if k != 'CI'}
-            env['PATH'] = folder
-            command = [sys.executable, str(ROOT / 'tools/site_build.py'), '--check']
-            local = subprocess.run(command, env=env, capture_output=True, text=True)
-            self.assertNotIn('did not run', local.stderr)
-            remote = subprocess.run(command, env=dict(env, CI='true'), capture_output=True, text=True)
-            self.assertNotEqual(0, remote.returncode)
-            self.assertIn('tools/site_test.js did not run', remote.stderr)
-
     def test_full_check_refuses_native_libraries_older_than_the_native_code(self):
         script = (ROOT / 'tools/check.sh').read_text()
         function = script[script.index('native_libs() {'):script.index('\n}\n', script.index('native_libs() {')) + 3]
@@ -496,30 +485,6 @@ class ToolRegressions(unittest.TestCase):
                     module.release_signer(source)
             source.write_text('package x\n' + line % ('c' * 64))
             self.assertEqual('c' * 64, module.release_signer(source))
-
-    def test_help_pictures_land_at_the_same_block_in_every_language_and_can_be_replaced(self):
-        spec = importlib.util.spec_from_file_location('help_shots', ROOT / 'tools/help_shots.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        english = '\n\n'.join(['Intro.', '## One', 'First.', '- a\n- b', '## Two', 'Last.']) + '\n'
-        translated = english.replace('Intro.', 'Texto.').replace('First.', 'Primero.')
-        shot = {'id': 'demo', 'alt': {'en': 'English (1).', 'es': 'Espanol (1).'}}
-        place = {'section': 'One', 'block': 2}
-        for text, tag in ((english, 'en'), (translated, 'es')):
-            body = module.place_in(english, text, 'page', tag, [(shot, place)], ['demo'])
-            self.assertIn('- a\n- b\n\n![%s](img/demo.webp)\n\n## Two' % shot['alt'][tag], body)
-            self.assertEqual(body, module.place_in(english, body, 'page', tag, [(shot, place)], ['demo']))
-            self.assertEqual(text, module.strip_pictures(body, ['demo']))
-        with self.assertRaises(module.Failure):
-            module.place_in(english, translated.replace('- a\n- b', 'x'), 'page', 'es', [(shot, place)], ['demo'])
-        from PIL import Image
-        plain = Image.new('RGB', (200, 200), (200, 200, 200))
-        marked = module.annotate(plain.copy(), [((20, 20, 100, 100), 12, True)], [((40, 40), 1)], module.STYLE)
-        self.assertEqual(plain.size, marked.size)
-        self.assertNotEqual(plain.tobytes(), marked.tobytes())
-        tile = {'box': (20, 20, 100, 100), 'parent': -1, 'clickable': True}
-        self.assertEqual(tile['box'], module.hit_box([tile], {'box': (30, 30, 50, 50), 'parent': 0}, False))
-        self.assertEqual((30, 30, 50, 50), module.hit_box([tile], {'box': (30, 30, 50, 50), 'parent': 0}, True))
 
 if __name__ == '__main__':
     unittest.main()

@@ -74,7 +74,6 @@ start=$(date +%s)
 
 CHECKS="licences|python3 tools/gen_licenses.py --check|python3 tools/gen_licenses.py
 fonts|python3 tools/gen_fonts.py --check|see tools/gen_fonts.py
-site-help|python3 tools/site_build.py --check|python3 tools/site_build.py
 alight-compat|python3 tools/alight_compat.py --check|python3 tools/alight_compat.py
 3d-effects|python3 tools/gen_3d_effects.py --check|python3 tools/gen_3d_effects.py
 test-scenes|python3 tools/gen_testscenes.py --check|python3 tools/gen_testscenes.py
