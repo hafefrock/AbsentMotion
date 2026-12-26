@@ -18,8 +18,14 @@ on:
         default: '3'
   pull_request:
   push:
+    branches:
+      - dev
     tags:
       - 'v*'
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   foss-apk:
