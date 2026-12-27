@@ -419,6 +419,9 @@ private fun Page(
                             }
                         }
                     }
+                    if (!app.absentmotion.platform.PlatformFeatures.desktop) {
+                        Appear(3) { SettingsBubble { Column(Modifier.padding(vertical = 4.dp)) { app.absentmotion.platform.McpRows() } } }
+                    }
                     if (settings.demoModeShown || app.absentmotion.Tier.has(app.absentmotion.Feature.AiSmooth) || app.absentmotion.Tier.has(app.absentmotion.Feature.AiEnhance)) {
                         Appear(3) {
                             SettingsBubble {

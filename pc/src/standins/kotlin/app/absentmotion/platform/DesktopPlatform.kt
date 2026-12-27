@@ -603,3 +603,6 @@ internal fun encodeFrames(context: android.content.Context, out: java.io.File, w
 }
 
 fun <T> withAutoReleasePool(block: () -> T): T = block()
+
+@androidx.compose.runtime.Composable
+fun McpRows() {}
