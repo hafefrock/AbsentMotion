@@ -1,7 +1,3 @@
-"""The AI features of the editor for the AI catalog (used by gen_ai_catalog.py): what each one does, which layer it needs,
-its choices, and the models it downloads. Everything is read from the app's source files (shared/.../ai/ and the platform
-constants), as text. When a file no longer looks the way this module expects, it stops with an error.
-"""
 import re
 
 from ai_catalog_app import BASE, enum_entries, quoted, source, value
@@ -30,7 +26,6 @@ def string_refs(text):
 
 
 def constants(root):
-    """`const val NAME = "text"` and the release constants, over the whole ai folder."""
     out = {}
     for path in sorted((root / AI).glob("*.kt")):
         text = path.read_text(encoding="utf-8")
@@ -50,7 +45,6 @@ def release_of(token, consts):
 def build_models(root, strings, issues):
     text = source(root, MODELS)
     consts = constants(root)
-    # MODEL_RELEASE constants are written as "$HOME_PAGE/releases/download/ai-models-N/".
     releases = {m.group(1): m.group(2) for m in re.finditer(r'const val (MODEL_RELEASE\w*) = "\$HOME_PAGE/releases/download/(ai-models-\d+)/"', text)}
     rife_source = re.search(r'RIFE_SOURCE = "([^"]+)"', text)
     if not rife_source:

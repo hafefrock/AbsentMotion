@@ -313,12 +313,6 @@ internal fun CustomizationBehaviorRows(settings: AppSettings) {
         Divider(16.dp)
         SwitchRow(stringResource(R.string.settings_computer_layout), settings.computerLayout, enabled = true) { settings.computerLayout = it }
     }
-    if (!app.absentmotion.ui.adaptive.deskLayout) {
-        Divider(16.dp)
-        var quick by remember { mutableStateOf(false) }
-        ActionRow(stringResource(R.string.settings_quick_customize)) { quick = true }
-        if (quick) CustomizeQuickSheet(settings) { quick = false }
-    }
     Divider(16.dp)
     var tools by remember { mutableStateOf(false) }
     ActionRow(stringResource(R.string.tools_customize)) { tools = true }

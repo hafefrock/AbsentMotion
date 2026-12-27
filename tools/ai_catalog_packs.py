@@ -1,15 +1,3 @@
-"""Effect packs and online fonts for the AI catalog (used by gen_ai_catalog.py).
-
-The effect packs ("More Effects") are downloaded by the app from the Community repository, so their effects are not in
-shared/assets/effects. Their list is in shared/assets/effect-packs.json. This module downloads each pack, checks it against the
-size and SHA-256 recorded there, and writes the parameters of every effect (no shader code, no embedded images) to docs/ai/packs/.
-It also writes docs/ai/downloadable.json: the packs, the online fonts and a note on Community content.
-
-Every effect keeps the `author` and `licence` its creator gave it. The licences differ per pack: read them before reusing the files.
-
-    python3 tools/gen_ai_catalog.py --packs    # needs internet; rewrites docs/ai/packs/ and docs/ai/downloadable.json
-    python3 tools/gen_ai_catalog.py --check    # offline: checks the files against effect-packs.json and the font catalog
-"""
 import hashlib
 import io
 import json
@@ -52,13 +40,12 @@ def download(url):
         try:
             with urllib.request.urlopen(url, timeout=120) as response:
                 return response.read()
-        except OSError as error:  # network errors, HTTP errors
+        except OSError as error:
             last = error
     fail(f"could not download {url}: {last}")
 
 
 def read_pack(item, data, issues):
-    """Effects of one downloaded pack as catalog records."""
     if hashlib.sha256(data).hexdigest() != item["sha256"] or len(data) != item["bytes"]:
         fail(f"pack {item['name']} does not match the size and SHA-256 in {PACKS}; update the list or try again")
     archive = zipfile.ZipFile(io.BytesIO(data))
@@ -114,7 +101,6 @@ def online_fonts(root):
 
 
 def build(root, schema, base_url):
-    """Downloads every pack. Returns ({file name: text}, issues)."""
     issues, files, summary = [], {}, []
     for item in read_items(root):
         effects = read_pack(item, download(base_url + item["file"]), issues)
@@ -143,7 +129,6 @@ def build(root, schema, base_url):
 
 
 def dump_lines_nested(doc):
-    """downloadable.json: top-level sections on their own lines, packs and fonts one per line."""
     rows = []
     for key, value in doc.items():
         if isinstance(value, dict) and any(isinstance(v, list) and v and isinstance(v[0], dict) for v in value.values()):
@@ -160,7 +145,6 @@ def dump_lines_nested(doc):
 
 
 def check(root, out):
-    """Offline: are the pack files in `out` still what effect-packs.json and the font catalog describe?"""
     problems = []
     path = out / "downloadable.json"
     if not path.is_file():

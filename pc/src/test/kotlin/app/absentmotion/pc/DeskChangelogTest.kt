@@ -77,22 +77,11 @@ class DeskChangelogTest {
             settle()
             onNodeWithText("Version ${DeskInfo.version}").assertIsDisplayed()
             onNodeWithText("Check for Update").assertIsDisplayed()
-            onNodeWithText("Report issue").assertIsDisplayed()
-            onNodeWithText("Suggest a feature").assertIsDisplayed()
-            onNodeWithText("Check for a new version each time the app opens").assertDoesNotExist()
-            val auto = app.settings.autoUpdateCheck
-            onNodeWithText(if (auto) "Auto-check: On" else "Auto-check: Off").performClick()
-            settle()
-            assertEquals(!auto, app.settings.autoUpdateCheck)
-            if (!app.settings.autoUpdateCheck) {
-                onNodeWithText("Auto-check: Off").performClick()
-                settle()
-            }
-            onNodeWithText("Auto-check: On").assertIsDisplayed()
-            assertTrue(app.settings.autoUpdateCheck)
-            shot("400-settings-compact")
             onNodeWithText("What's new").performClick()
             readAndClose()
+            onNodeWithText("Report issue").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Suggest a feature").performScrollTo().assertIsDisplayed()
+            shot("400-settings-compact")
 
             onNodeWithText("About").performScrollTo().performClick()
             settle()

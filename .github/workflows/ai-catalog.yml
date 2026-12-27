@@ -1,6 +1,5 @@
 name: ai-catalog
 
-# Fails when docs/ai/ no longer matches the app's source files. Fix: python3 tools/gen_ai_catalog.py
 on:
   pull_request:
     paths:

@@ -305,11 +305,6 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 - **Approvers:** the repository owner approves every release signing request by hand.
 - **Privacy:** see the [privacy policy](PRIVACY.md) and the [code signing page](https://absentmotion.com/code-signing.html).
 
-## Contributing and security
-
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request. To report a security problem, see
-[`SECURITY.md`](SECURITY.md).
-
 ## Credits
 
 Thanks to [TrueMotion](https://github.com/Mushroom65/TrueMotion) by Mushroom65, a project based on AbsentMotion, for feature

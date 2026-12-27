@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Builds the AI-readable catalog of AbsentMotion effects in docs/ai/.
-
-Reads the app's own definitions and writes compact, machine-readable files that an AI can load to learn what
-AbsentMotion can do: every effect with its parameters, ranges, options and presets (shared/assets/effects/*.json,
-shader source left out), plus animations, loops and transitions (Motions.kt), shapes (shapes.xml), bundled
-fonts, export options, audio effects, speed and camera presets, palettes, built-in tool limits, blend modes,
-brush and easing presets (see
-ai_catalog_motion.py and ai_catalog_app.py). See docs/AI_TOOLSET.md for how to read the files.
-
-    python3 tools/gen_ai_catalog.py            # write docs/ai/
-    python3 tools/gen_ai_catalog.py --check    # exit 1 if docs/ai/ is out of date (for CI)
-"""
 import argparse
 import json
 import re
@@ -18,12 +6,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import ai_catalog_ai  # noqa: E402
-import ai_catalog_app  # noqa: E402
-import ai_catalog_layers  # noqa: E402
-import ai_catalog_motion  # noqa: E402
-import ai_catalog_packs  # noqa: E402
-import ai_catalog_project  # noqa: E402
+import ai_catalog_ai
+import ai_catalog_app
+import ai_catalog_layers
+import ai_catalog_motion
+import ai_catalog_packs
+import ai_catalog_project
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
@@ -43,7 +31,6 @@ def dump(obj):
 
 
 def dump_lines(obj):
-    """Top-level keys on their own lines and one list item per line, so diffs and greps stay readable."""
     rows = []
     for key, value in obj.items():
         if isinstance(value, list) and len(value) > 1 and all(isinstance(item, dict) for item in value):
@@ -54,7 +41,6 @@ def dump_lines(obj):
 
 
 def first_sentence(text, limit=140):
-    """First sentence of a description, for the index. The full text stays in the effect's own file."""
     match = re.match(r"(.+?[.!?])(\s|$)", text.strip())
     sentence = match.group(1) if match else text.strip()
     return sentence if len(sentence) <= limit else sentence[:limit - 1].rstrip() + "\u2026"
@@ -112,7 +98,6 @@ def load_effects(root):
 
 
 def shards_for(category, effects):
-    """Splits one category into files of at most MAX_SHARD_BYTES, keeping the app's effect order."""
     chunks, current, size = [], [], 0
     for effect in effects:
         line = dump(effect)
@@ -128,7 +113,6 @@ def shards_for(category, effects):
 
 
 def build(root, version=None):
-    """version: write this app version into the index (check mode keeps the one already in docs/ai)."""
     effects, issues = load_effects(root)
     props = root / "version.properties"
     version = version or ""
@@ -196,7 +180,7 @@ def build(root, version=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description="Build the AI catalog in docs/ai from the sources.")
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="repository root (default: this script's repository)")
     parser.add_argument("--out", type=Path, help="output folder (default: <root>/docs/ai)")
     parser.add_argument("--check", action="store_true", help="do not write; exit 1 if the files differ from what would be written")

@@ -1,9 +1,3 @@
-"""Fonts, export, audio, presets, palettes and built-in tool limits for the AI catalog (used by gen_ai_catalog.py).
-
-Everything is read from the app's own source files, as text, and written as plain data. When a file no longer looks
-the way this module expects, it stops with an error, so the catalog never silently loses entries.
-Only what works offline is listed: fonts that ship inside the app, not the online font library.
-"""
 import re
 from pathlib import Path
 
@@ -38,7 +32,6 @@ def quoted(text):
 
 
 def value(text):
-    """A Kotlin literal: number, boolean, quoted text, or R.string reference (kept as is)."""
     text = text.strip()
     plain = number(text.replace("_", ""))
     if plain is not None:
@@ -51,7 +44,6 @@ def value(text):
 
 
 def enum_entries(text, name):
-    """Entries of `enum class Name(...) { A(args), B(args) ... }` as (entry, [args])."""
     at = text.find(f"enum class {name}(")
     if at < 0:
         at = text.find(f"enum class {name} ")
@@ -83,14 +75,12 @@ def kotlin_list(text, name):
 
 
 def when_lists(text, func):
-    """`fun f(container) = when (container) { Container.Mp4 -> listOf(A, B) ... }` -> {"Mp4": ["A", "B"]}"""
     at = text.index(f"fun {func}(")
     body = text[at:text.index("\n}\n", at)]
     return {m.group(1): re.findall(r"\w+\.(\w+)", m.group(2)) for m in re.finditer(r"\w+\.(\w+) -> listOf\(([^)]*)\)", body)}
 
 
 def read_fonts(root):
-    """Every family in the font catalog, each with `bundled` (ships inside the app) set."""
     text = source(root, FONT_CATALOG)
     categories = {int(k): v for k, v in re.findall(r'(\d+) to "([^"]+)"', text[text.index("val categories ="):text.index("val languages =")])}
     languages = {int(k): v for k, v in re.findall(r'(\d+) to "([^"]+)"', text[text.index("val languages ="):text.index("val entries:")])}
@@ -339,7 +329,6 @@ def build_tools(root):
 
 
 def build_style(root, strings, issues):
-    # Blend modes
     panel = source(root, BLENDING)
     block = panel[panel.index("private val Categories"):]
     block = block[:block.index("\n)\n") + 2]
@@ -355,7 +344,6 @@ def build_style(root, strings, issues):
     if declared != sum(len(c["modes"]) for c in blend):
         issues.append("blend modes: some entries could not be read")
 
-    # Brush presets
     drawing = source(root, DRAWING)
     head = drawing[drawing.index("data class BrushLook("):]
     head = head[:head.index(") {")]
@@ -382,7 +370,6 @@ def build_style(root, strings, issues):
         issues.append("brush preset without a label")
     tools = [{"id": e, "xml": quoted(a[0])} for e, a in enum_entries(drawing, "DrawTool")]
 
-    # Easing presets
     keys = source(root, KEYFRAMES)
     block = keys[keys.index("val families: List<List<EasingPreset>>"):]
     block = block[:block.index("\n    )\n") + 6]
@@ -408,7 +395,6 @@ def build_style(root, strings, issues):
 
 
 def build(root, schema):
-    """Returns ({file name: data}, issues)."""
     issues = []
     strings = read_strings(root)
     data = {

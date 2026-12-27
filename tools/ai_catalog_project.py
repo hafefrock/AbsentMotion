@@ -1,7 +1,3 @@
-"""The project file format, the settings of camera, light and 3D model layers, and the Video Downloader, for the AI
-catalog (used by gen_ai_catalog.py). Read from the app's source files, as text. When a source no longer looks the way this
-module expects, it stops with an error.
-"""
 import re
 import xml.etree.ElementTree as ElementTree
 
@@ -43,14 +39,12 @@ def f(text):
     return number(text.strip().rstrip("f"))
 
 
-# ---- camera, light and 3D model layers ----
-
 def special_layers(root, strings, issues):
     camera = source(root, CAMERA)
     fields = []
     for label, path, default, lo, hi in re.findall(
             r'Field\(R\.string\.(\w+), "([\w/-]+)", ([\d.]+)f, [\d.]+f, ([\d.]+)f, ([\d.]+)f', camera):
-        if float(lo) == float(hi):  # "Zoom" is another view of fov, without a range of its own
+        if float(lo) == float(hi):
             continue
         fields.append({"element": path, "label": label_of(strings, label, issues), "default": f(default), "min": f(lo), "max": f(hi)})
     if len(fields) < 6:
@@ -84,8 +78,6 @@ def special_layers(root, strings, issues):
                   "note": "Settings are property children.", "settings": model_params},
     }
 
-
-# ---- the project file ----
 
 def easings(root):
     text = source(root, KEYFRAMES)
@@ -169,7 +161,6 @@ def example(root):
 
 
 def check_example(root, text):
-    """Every element and attribute of the example must be a name the app's sources use."""
     tree = ElementTree.fromstring(text.encode("utf-8"))
     sources = "".join(p.read_text(encoding="utf-8") for p in sorted((root / BASE).rglob("*.kt")))
     names = set()
@@ -241,8 +232,6 @@ def project_format(root, strings, issues):
                     "xml": text},
     }
 
-
-# ---- parts only some layers use ----
 
 def const(text, name):
     return f(need(rf"const val {name} = ([\d._]+f?)", text, name).group(1).replace("_", ""))
@@ -358,8 +347,6 @@ def audio_layer(root):
                     "keyframes": "a child named after the setting, holding kf"},
     }
 
-
-# ---- Video Downloader ----
 
 def downloader(root, strings, issues):
     links = source(root, LINKS)
