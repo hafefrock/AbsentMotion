@@ -93,6 +93,7 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             app.absentmotion.media.VideoProxies.inUse(state, withContext(kotlinx.coroutines.Dispatchers.Default) { project.videoUris() })
         }
     }
+    DisposableEffect(state) { app.absentmotion.mcp.McpOpenProjects.opened(state.projectId); onDispose { app.absentmotion.mcp.McpOpenProjects.closed(state.projectId) } }
     DisposableEffect(state) { state.copyScope = scope; onDispose { state.copyScope = null; app.absentmotion.media.VideoProxies.inUse(state, emptySet()); app.absentmotion.editor.MultiSelect.clear(); app.absentmotion.ui.editor.DeskDrop.clear() } }
     CompositionLocalProvider(LocalEditorScope provides scope, LocalDeskEditor provides deskLayout) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
