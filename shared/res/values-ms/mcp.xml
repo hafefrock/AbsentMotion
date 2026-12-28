@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_server">Pelayan MCP untuk AI</string>
+    <string name="mcp_server_copy">Salin alamat MCP</string>
+</resources>

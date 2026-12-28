@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_server">Servidor MCP para IA</string>
+    <string name="mcp_server_copy">Copiar dirección MCP</string>
+</resources>

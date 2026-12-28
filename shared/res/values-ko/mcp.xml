@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_server">AI용 MCP 서버</string>
+    <string name="mcp_server_copy">MCP 주소 복사</string>
+</resources>

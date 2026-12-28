@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_server">MCP-server voor AI</string>
+    <string name="mcp_server_copy">MCP-adres kopiëren</string>
+</resources>

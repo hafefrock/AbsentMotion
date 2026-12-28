@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_server">سرور MCP برای هوش مصنوعی</string>
+    <string name="mcp_server_copy">کپی نشانی MCP</string>
+</resources>

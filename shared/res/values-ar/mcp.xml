@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_server">خادم MCP للذكاء الاصطناعي</string>
+    <string name="mcp_server_copy">نسخ عنوان MCP</string>
+</resources>

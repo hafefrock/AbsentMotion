@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_server">AI-এর জন্য MCP সার্ভার</string>
+    <string name="mcp_server_copy">MCP ঠিকানা কপি করুন</string>
+</resources>
